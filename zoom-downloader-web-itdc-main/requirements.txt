@@ -1,0 +1,6 @@
+Flask>=2.2
+Flask-Session
+Flask-Compress
+requests
+certifi
+gunicorn

@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ZRec ITDC</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet">
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-expand bg-white border-bottom">
+  <div class="container-fluid">
+    <span class="navbar-brand mb-0 h1">Admin Panel</span>
+    <div class="d-flex gap-2">
+      <a href="{{ url_for('index') }}" class="btn btn-outline-secondary btn-sm">Back</a>
+      <a href="{{ url_for('logout') }}" class="btn btn-outline-secondary btn-sm">Logout</a>
+    </div>
+  </div>
+</nav>
+
+  <div class="container py-4">
+    {% if error %}
+    <div class="alert alert-danger" role="alert">
+        {{ error }}
+    </div>
+    {% endif %}
+
+    {% if success %}
+    <div class="alert alert-success" role="alert">
+        {{ success }}
+    </div>
+    {% endif %}
+
+    <div class="row mb-4">
+      <div class="col-12">
+        <div class="card">
+          <div class="card-body">
+            <h5 class="card-title mb-3">Zoom Credentials</h5>
+       <form method="POST" action="{{ url_for('admin_update_zoom_credentials') }}" autocomplete="off" id="zoomCredForm">
+              <div class="row g-3">
+                <div class="col-md-4">
+                  <label for="account_id" class="form-label">Account ID</label>
+        <input type="text" class="form-control" id="account_id" name="zoom_account_id" autocomplete="off" 
+          value="{{ zoom_creds.account_id }}" required>
+                </div>
+                <div class="col-md-4">
+                  <label for="client_id" class="form-label">Client ID</label>
+        <input type="text" class="form-control" id="client_id" name="zoom_client_id" autocomplete="off" 
+          value="{{ zoom_creds.client_id }}" required>
+                </div>
+                <div class="col-md-4">
+                  <label for="client_secret" class="form-label">Client Secret</label>
+                  <div class="input-group">
+          <!-- use a distinct name and disable autocomplete to avoid browser credential autofill -->
+          <input type="password" class="form-control" id="client_secret" name="zoom_client_secret" autocomplete="new-password" 
+            value="{{ zoom_creds.client_secret }}" required>
+                    <button class="btn btn-outline-secondary" type="button" id="togglePassword">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-eye" viewBox="0 0 16 16">
+                        <path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/>
+                        <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="mt-3 d-flex align-items-center gap-2">
+                <button id="btnUpdateZoom" type="submit" class="btn btn-primary">Update Zoom Credentials</button>
+                <div id="zoomStatus" class="d-flex align-items-center gap-2">
+                  <!-- status icon and text populated by JS -->
+                  <span id="zoomIcon"></span>
+                  <small id="zoomText" class="text-muted"></small>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="col-12">
+        <div class="card">
+          <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <h5 class="card-title mb-0">User Management</h5>
+              <form id="searchForm" method="get" class="d-flex">
+                <div class="input-group">
+                  <input id="searchInput" name="q" value="{{ request.args.get('q','') }}" 
+                         placeholder="Search users" class="form-control" autocomplete="off" />
+                  <button class="btn btn-outline-secondary" type="submit">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-search" viewBox="0 0 16 16">
+                      <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z"/>
+                    </svg>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th class="border-bottom">Username</th>
+                    <th class="border-bottom">Verified</th>
+                    <th class="border-bottom">Admin</th>
+                    <th class="border-bottom">Created</th>
+                    <th class="border-bottom text-end" style="min-width:220px">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for u in users %}
+                  <tr>
+                    <td class="fw-semibold">{{ u['username'] }}</td>
+                    <td>
+                      {% if u['is_verified'] %}
+                        <span class="badge bg-success-subtle text-success">Yes</span>
+                      {% else %}
+                        <span class="badge bg-warning-subtle text-warning">No</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if u['is_admin'] %}
+                        <span class="badge bg-primary-subtle text-primary">Yes</span>
+                      {% else %}
+                        <span class="badge bg-secondary-subtle text-secondary">No</span>
+                      {% endif %}
+                    </td>
+                    <td class="text-muted small">{{ u['created_at'] }}</td>
+                    <td>
+                      <div class="d-flex gap-2 justify-content-end">
+                        {% if not u['is_verified'] %}
+                          <form method="post" action="{{ url_for('admin_verify_user') }}">
+                            <input type="hidden" name="username" value="{{ u['username'] }}" />
+                            <button class="btn btn-sm btn-success text-nowrap">
+                              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-check-circle me-1" viewBox="0 0 16 16">
+                                <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/>
+                                <path d="M10.97 4.97a.235.235 0 0 0-.02.022L7.477 9.417 5.384 7.323a.75.75 0 0 0-1.06 1.06L6.97 11.03a.75.75 0 0 0 1.079-.02l3.992-4.99a.75.75 0 0 0-1.071-1.05z"/>
+                              </svg>
+                              Verify
+                            </button>
+                          </form>
+                        {% endif %}
+
+                        <button type="button" class="btn btn-sm btn-outline-secondary btn-change text-nowrap" 
+                                data-username="{{ u['username']|e }}">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-key me-1" viewBox="0 0 16 16">
+                            <path d="M0 8a4 4 0 0 1 7.465-2H14a.5.5 0 0 1 .354.146l1.5 1.5a.5.5 0 0 1 0 .708l-1.5 1.5a.5.5 0 0 1-.708 0L13 9.207l-.646.647a.5.5 0 0 1-.708 0L11 9.207l-.646.647a.5.5 0 0 1-.708 0L9 9.207l-.646.647A.5.5 0 0 1 8 10h-.535A4 4 0 0 1 0 8zm4-3a3 3 0 1 0 2.712 4.285A.5.5 0 0 1 7.163 9h.63l.853-.854a.5.5 0 0 1 .708 0l.646.647.646-.647a.5.5 0 0 1 .708 0l.646.647.646-.647a.5.5 0 0 1 .708 0l.646.647.793-.793-1-1h-6.63a.5.5 0 0 1-.451-.285A3 3 0 0 0 4 5z"/>
+                            <path d="M4 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"/>
+                          </svg>
+                          Change PW
+                        </button>
+
+                        <form method="post" action="{{ url_for('admin_delete_user') }}" 
+                              onsubmit="return confirm('Are you sure you want to delete this user?')">
+                          <input type="hidden" name="username" value="{{ u['username'] }}" />
+                          <button class="btn btn-sm btn-danger text-nowrap">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash me-1" viewBox="0 0 16 16">
+                              <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6Z"/>
+                              <path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1ZM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118ZM2.5 3h11V2h-11v1Z"/>
+                            </svg>
+                            Delete
+                          </button>
+                        </form>
+                      </div>
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+</div>
+
+<!-- Modal-like simple prompt -->
+<div id="changeBox" style="display:none; position:fixed; left:0; top:0; right:0; bottom:0; background:rgba(0,0,0,0.5);">
+  <div style="max-width:400px; margin:80px auto; background:#fff; padding:16px; border-radius:6px;">
+    <h6>Change password for <span id="chgUser"></span></h6>
+    <form method="post" action="{{ url_for('admin_change_password') }}">
+      <input type="hidden" name="username" id="chgUserInput" />
+      <div class="mb-2">
+      <div class="input-group">
+        <input name="new_password" required type="password" class="form-control" placeholder="New password">
+        <button class="btn btn-outline-secondary toggle-password" type="button">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-eye" viewBox="0 0 16 16">
+            <path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/>
+            <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/>
+          </svg>
+        </button>
+      </div>
+      </div>
+      <div class="d-flex gap-2">
+        <button class="btn btn-primary">Change</button>
+        <button type="button" onclick="document.getElementById('changeBox').style.display='none'" class="btn btn-secondary">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+// Credential status handling: show connected/connecting/failed
+(() => {
+  const icon = document.getElementById('zoomIcon');
+  const text = document.getElementById('zoomText');
+  const acc = document.getElementById('account_id');
+  const cid = document.getElementById('client_id');
+  const secret = document.getElementById('client_secret');
+  const currentVersion = '{{ cred_version }}';
+
+  function setState(state, msg){
+    // states: connected, connecting, failed
+    if(state === 'connecting'){
+      icon.innerHTML = '<div class="spinner-border spinner-border-sm text-primary" role="status"><span class="visually-hidden">Loading...</span></div>';
+      text.innerText = msg || 'Connecting...';
+    } else if(state === 'connected'){
+      icon.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="green" class="bi bi-check-circle" viewBox="0 0 16 16"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/><path d="M10.97 4.97a.235.235 0 0 0-.02.022L7.477 9.417 5.384 7.323a.75.75 0 0 0-1.06 1.06L6.97 11.03a.75.75 0 0 0 1.079-.02l3.992-4.99a.75.75 0 0 0-1.071-1.05z"/></svg>';
+      text.innerText = msg || 'Connected';
+    } else if(state === 'failed'){
+      icon.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="crimson" class="bi bi-x-circle" viewBox="0 0 16 16"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/><path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/></svg>';
+      text.innerText = msg || 'Failed to connect';
+    }
+  }
+
+  let checkTimer = null;
+  async function checkNow(showLoading=false){
+    if(showLoading) setState('connecting', 'Checking...');
+    const payload = { account_id: acc.value, client_id: cid.value, client_secret: secret.value };
+    try{
+      const resp = await fetch('/api/zoom_check', {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+      const j = await resp.json();
+      if(resp.ok && j.ok){
+        setState('connected', 'Connected');
+        // if server credential version differs from client cached version, clear cached recordings
+        try{
+          const localVer = sessionStorage.getItem('cred_version');
+          if(localVer && localVer !== j.version){
+            sessionStorage.removeItem('recordings_cache');
+          }
+          sessionStorage.setItem('cred_version', j.version || currentVersion);
+        }catch(e){}
+      } else {
+        setState('failed', j.error || 'Failed');
+      }
+    }catch(e){
+      setState('failed', e.message || 'Error');
+    }
+  }
+
+  // initial check on load (connected automatically if credentials are unchanged)
+  document.addEventListener('DOMContentLoaded', ()=>{
+    checkNow(true);
+  });
+
+  // Only update status on initial load (above) and when admin clicks the Update button.
+  const btnUpdate = document.getElementById('btnUpdateZoom');
+  if(btnUpdate){
+    btnUpdate.addEventListener('click', ()=>{
+      // show connecting status briefly; actual validation occurs on server submit as well
+      setState('connecting', 'Connecting...');
+      // do a background check (optional) so the icon reflects immediate result for the admin
+      // but do not block the form submit
+      checkNow(true).catch(()=>{});
+    });
+  }
+})();
+
+function showChange(u){
+  document.getElementById('chgUser').innerText = u;
+  document.getElementById('chgUserInput').value = u;
+  document.getElementById('changeBox').style.display = 'block';
+}
+document.addEventListener('DOMContentLoaded', ()=>{
+  // Password toggle functionality for all password fields
+  document.querySelectorAll('.toggle-password').forEach(toggle => {
+    toggle.addEventListener('click', function(e) {
+      const input = this.parentElement.querySelector('input');
+      const type = input.getAttribute('type') === 'password' ? 'text' : 'password';
+      input.setAttribute('type', type);
+      
+      // Toggle the eye icon
+      const eyeIcon = this.querySelector('svg');
+      if (type === 'password') {
+        eyeIcon.innerHTML = `<path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/>`;
+      } else {
+        eyeIcon.innerHTML = `<path d="m10.79 12.912-1.614-1.615a3.5 3.5 0 0 1-4.474-4.474l-2.06-2.06C.938 6.278 0 8 0 8s3 5.5 8 5.5a7.029 7.029 0 0 0 2.79-.588zM5.21 3.088A7.028 7.028 0 0 1 8 2.5c5 0 8 5.5 8 5.5s-.939 1.721-2.641 3.238l-2.062-2.062a3.5 3.5 0 0 0-4.474-4.474L5.21 3.089z"/><path d="M5.525 7.646a2.5 2.5 0 0 0 2.829 2.829l-2.83-2.829zm4.95.708-2.829-2.83a2.5 2.5 0 0 1 2.829 2.829zm3.171 6-12-12 .708-.708 12 12-.708.708z"/>`;
+      }
+    });
+  });
+  // Password toggle functionality for client secret
+  const togglePassword = document.querySelector('#togglePassword');
+  const clientSecret = document.querySelector('#client_secret');
+  
+  if (togglePassword && clientSecret) {
+    togglePassword.addEventListener('click', function (e) {
+      // Toggle the type between password and text
+      const type = clientSecret.getAttribute('type') === 'password' ? 'text' : 'password';
+      clientSecret.setAttribute('type', type);
+      
+      // Toggle the eye icon
+      const eyeIcon = this.querySelector('svg');
+      if (type === 'password') {
+        eyeIcon.innerHTML = `<path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/>
+        <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/>`;
+      } else {
+        eyeIcon.innerHTML = `<path d="m10.79 12.912-1.614-1.615a3.5 3.5 0 0 1-4.474-4.474l-2.06-2.06C.938 6.278 0 8 0 8s3 5.5 8 5.5a7.029 7.029 0 0 0 2.79-.588zM5.21 3.088A7.028 7.028 0 0 1 8 2.5c5 0 8 5.5 8 5.5s-.939 1.721-2.641 3.238l-2.062-2.062a3.5 3.5 0 0 0-4.474-4.474L5.21 3.089z"/>
+        <path d="M5.525 7.646a2.5 2.5 0 0 0 2.829 2.829l-2.83-2.829zm4.95.708-2.829-2.83a2.5 2.5 0 0 1 2.829 2.829zm3.171 6-12-12 .708-.708 12 12-.708.708z"/>`;
+      }
+    });
+  }
+
+  // Existing user change password functionality
+  document.querySelectorAll('.btn-change').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      const u = b.getAttribute('data-username');
+      showChange(u);
+    });
+  });
+
+  // Auto-submit search form as user types (debounced) so results update per character.
+  const searchForm = document.getElementById('searchForm');
+  const searchInput = document.getElementById('searchInput');
+  if(searchForm && searchInput){
+    let searchTimer = null;
+    searchInput.addEventListener('input', ()=>{
+      // submit after 250ms of inactivity
+      if(searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(()=>{
+        // submit the GET form; empty value will show all users
+        searchForm.submit();
+      }, 250);
+    });
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+/* styles.css */
+.results-scroll {
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+/* Typography & base */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+:root{
+  --brand: #0d6efd;
+  --muted: #6c757d;
+  --card: #ffffff;
+  --bg: #f7f9fc;
+}
+body{
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+  background: var(--bg);
+  color: #0b1220;
+}
+
+.navbar-brand{
+  font-weight: 700;
+  color: var(--brand) !important;
+}
+
+.card{
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 4px 18px rgba(11,17,32,0.06);
+}
+
+.btn-primary{
+  background: linear-gradient(90deg, var(--brand), #2563eb);
+  border: none;
+  box-shadow: 0 6px 18px rgba(13,110,253,0.15);
+}
+
+.results-scroll table thead th{
+  border-bottom: none;
+  background: transparent;
+  color: #28323b;
+}
+
+.logbox{
+  background: #071023;
+  color: #dbeafe;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', monospace;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+#chosenFolder{
+  padding: 6px 10px;
+  background: #ffffff;
+  border: 1px solid #e6eef8;
+  border-radius: 6px;
+  white-space:inherit;
+  overflow:auto;
+  text-overflow:clip;
+  display: block;
+}
+
+.small-muted{ color: var(--muted); }
+
+/* Admin table actions */
+.table td .btn{ margin-right:6px; }
+
+/* Responsive tweaks */
+@media (max-width: 768px){
+  .card-body h6{ font-size: 16px; }
+}
+
+
+/* Hide built-in password reveal/eye icon in Edge/Chrome */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+
+input[type="password"]::-webkit-contacts-auto-fill-button,
+input[type="password"]::-webkit-credentials-auto-fill-button {
+  display: none;
+}
+
+/* Download History Styles */
+.meeting-table tbody tr:hover,
+.table-hover tbody tr:hover {
+    background-color: rgba(0,0,0,0.02);
+    cursor: pointer;
+}
+
+.download-history .card-body {
+    padding: 1.5rem;
+}
+
+.file-type-badge {
+    display: inline-block;
+    padding: 0.35rem 0.75rem;
+    border-radius: 1rem;
+    font-size: 0.875rem;
+}
+
+.file-type-badge small {
+    opacity: 0.75;
+}
+
+.download-history table td {
+    padding: 1rem 0.75rem;
+    vertical-align: middle;
+}
+
+.download-history table thead th {
+    font-weight: 600;
+    color: #6c757d;
+    border-top: 0;
+    padding: 0.75rem;
+}
+
+.toggle-files {
+    color: var(--muted);
+    transition: transform 0.2s;
+}
+
+.toggle-files:hover {
+    color: var(--brand);
+}
+
+.file-details {
+    background: var(--bg);
+}
+
+.file-details table {
+    margin: 0;
+    background: transparent;
+}
+
+.file-details th {
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+.file-details td {
+    font-size: 0.875rem;
+}
+
+.meeting-row:hover .toggle-files {
+    color: var(--brand);
+}
+
+.img{
+  height: 100px;
+  width: 100%;
+}
+
+.img-itdc{
+  height: 100%;
+  width: auto;
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+}

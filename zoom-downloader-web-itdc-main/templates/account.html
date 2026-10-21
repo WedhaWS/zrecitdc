@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ZRec ITDC</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet">
+  <style>
+    .account-stat {
+      transition: all 0.2s ease;
+      border-radius: 12px;
+    }
+    .account-stat:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+    .download-history {
+      border-radius: 12px;
+    }
+    /* Make certain cards taller when desired */
+    .card.tall { min-height: 900px; }
+    .download-history .table th {
+      font-weight: 500;
+      color: #6c757d;
+      border: none;
+    }
+    .download-history .table td {
+      padding: 1rem 0.75rem;
+      vertical-align: middle;
+    }
+    .file-type-badge {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: 6px;
+    }
+    /* Scrollable table area so the card is fixed but table scrolls */
+    .download-table-scroll {
+      max-height: 700px;
+      overflow-y: auto;
+    }
+    /* Keep table headers visible when scrolling the table body */
+    .download-table-scroll thead th {
+      position: sticky;
+      top: 0;
+      background: #fff; /* match card background */
+      z-index: 3;
+    }
+    /* Make headers clickable for sorting */
+    th.sortable { cursor: pointer; user-select: none; }
+    .sort-indicator { transition: transform 0.15s ease; margin-left: .25rem; }
+  </style>
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-expand bg-white border-bottom">
+  <div class="container-fluid">
+    <span class="navbar-brand mb-0 h1">Zoom Recording Downloader</span>
+    <div class="d-flex gap-2">
+      <a href="{{ url_for('index') }}" class="btn btn-outline-secondary btn-sm">Dashboard</a>
+      <a href="{{ url_for('logout') }}" class="btn btn-outline-secondary btn-sm">Logout</a>
+    </div>
+  </div>
+</nav>
+
+<div class="container-fluid py-4">
+  <div class="row justify-content-center g-4">
+    <div class="col-xxl-10">
+      <div class="row g-4">
+        <div class="col-lg-4 mb-4 mb-lg-0">
+          <div class="card shadow-sm h-100 tall">
+            <div class="card-body">
+          <div class="d-flex align-items-center mb-4">
+            <div class="rounded-circle bg-primary bg-opacity-10 p-3 me-3">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" class="bi bi-person text-primary" viewBox="0 0 16 16">
+                <path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6m2-3a2 2 0 1 1-4 0 2 2 0 0 1 4 0m4 8c0 1-1 1-1 1H3s-1 0-1-1 1-4 6-4 6 3 6 4m-1-.004c-.001-.246-.154-.986-.832-1.664C11.516 10.68 10.289 10 8 10c-2.29 0-3.516.68-4.168 1.332-.678.678-.83 1.418-.832 1.664z"/>
+              </svg>
+            </div>
+            <h4 class="mb-0">Account Profile</h4>
+          </div>
+
+          {% if success %}
+            <div class="alert alert-success">{{ success }}</div>
+          {% endif %}
+          {% if error %}
+            <div class="alert alert-danger">{{ error }}</div>
+          {% endif %}
+
+          <div class="list-group list-group-flush">
+            <div class="list-group-item border-0 px-0">
+              <small class="text-muted d-block">Username</small>
+              <span class="fw-medium">{{ username }}</span>
+            </div>
+            <div class="list-group-item border-0 px-0">
+              <small class="text-muted d-block">Role</small>
+              <span class="fw-medium">{{ 'Admin' if user.is_admin else 'User' }}</span>
+            </div>
+            <div class="list-group-item border-0 px-0">
+              <small class="text-muted d-block">Status</small>
+              <span class="fw-medium {% if user.is_verified %}text-success{% else %}text-warning{% endif %}">
+                {{ 'Verified' if user.is_verified else 'Pending Verification' }}
+              </span>
+            </div>
+            <div class="list-group-item border-0 px-0">
+              <small class="text-muted d-block">Recent Login</small>
+              <span class="fw-medium">{{ recent_login }}</span>
+            </div>
+          </div>
+          <div class="mt-4">
+            <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#changePwModal">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-key me-1" viewBox="0 0 16 16">
+                <path d="M0 8a4 4 0 0 1 7.465-2H14a.5.5 0 0 1 .354.146l1.5 1.5a.5.5 0 0 1 0 .708l-1.5 1.5a.5.5 0 0 1-.708 0L13 9.207l-.646.647a.5.5 0 0 1-.708 0L11 9.207l-.646.647a.5.5 0 0 1-.708 0L9 9.207l-.646.647A.5.5 0 0 1 8 10h-.535A4 4 0 0 1 0 8zm4-3a3 3 0 1 0 2.712 4.285A.5.5 0 0 1 7.163 9h.63l.853-.854a.5.5 0 0 1 .708 0l.646.647.646-.647a.5.5 0 0 1 .708 0l.646.647.646-.647a.5.5 0 0 1 .708 0l.646.647.793-.793-1-1h-6.63a.5.5 0 0 1-.451-.285A3 3 0 0 0 4 5z"/>
+                <path d="M4 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"/>
+              </svg>
+              Change Password
+            </button>
+            <form method="post" action="{{ url_for('account_delete') }}" class="d-inline-block ms-2">
+              <button class="btn btn-outline-danger btn-sm" onclick="return confirm('Are you sure you want to delete your account? This cannot be undone.');">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash me-1" viewBox="0 0 16 16">
+                  <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6Z"/>
+                  <path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1ZM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118ZM2.5 3h11V2h-11v1Z"/>
+                </svg>
+                Delete Account
+              </button>
+            </form>
+          </div>
+
+          </div>
+        </div>
+      </div>
+      <!-- Download History Card -->
+      <div class="col-lg-8">
+        <div class="card shadow-sm border-0 download-history h-100 tall">
+          <div class="card-body">
+          <div class="d-flex align-items-center mb-4">
+            <div class="rounded-circle bg-primary bg-opacity-10 p-3 me-3">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" class="bi bi-download text-primary" viewBox="0 0 16 16">
+                <path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/>
+                <path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/>
+              </svg>
+            </div>
+            <h4 class="mb-0">Download History</h4>
+          </div>
+
+          <div>
+            <div class="input-group mb-3">
+              <input type="text" id="searchDownloads" class="form-control" placeholder="Search downloads...">
+              <div class="input-group-text ps-2 pe-2 bg-transparent border-0">
+                <!-- Placeholder for possible future controls (kept minimal per request) -->
+              </div>
+            </div>
+
+            <div class="download-table-scroll">
+            <table class="table table-hover align-middle mb-0" id="downloadsTable">
+              <thead>
+                <tr>
+                  <th style="width: 40px;">
+                    <button id="toggleAll" class="btn btn-sm btn-link p-0" title="Toggle all">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" id="toggleAllIcon" class="bi bi-chevron-right" viewBox="0 0 16 16">
+                        <path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708z"/>
+                      </svg>
+                    </button>
+                  </th>
+                  <th class="sortable" data-field="meeting_id">Meeting ID <span class="sort-arrow" id="arrow_meeting_id"></span></th>
+                  <th class="sortable" data-field="topic">Topic <span class="sort-arrow" id="arrow_topic"></span></th>
+                  <th class="sortable" data-field="start_time">Start <span class="sort-arrow" id="arrow_start_time"></span></th>
+                  <th class="sortable" data-field="downloaded_at">Downloaded <span class="sort-arrow" id="arrow_downloaded_at"></span></th>
+                  <th style="width: 80px;">Files</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for meeting in downloads|groupby('meeting_id') %}
+                <tr class="meeting-row" data-meeting-id="{{ meeting.grouper }}">
+                  <td>
+                    <button class="btn btn-sm btn-link p-0 toggle-files">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-chevron-right" viewBox="0 0 16 16">
+                        <path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708z"/>
+                      </svg>
+                    </button>
+                  </td>
+                  <td><small class="text-muted">{{ meeting.grouper }}</small></td>
+                  <td>
+                    <div style="max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                      {{ meeting.list[0].topic }}
+                    </div>
+                  </td>
+                  <td>
+                    {# Show the meeting start time (take first item's start_time if present) #}
+                    {% set s = meeting.list[0].start_time if meeting.list and meeting.list[0].start_time is defined else '' %}
+                    <small class="text-muted" data-iso="{{ s }}">{{ s[:19] if s else '' }}</small>
+                  </td>
+                  <td>
+                    {# Use the latest downloaded_at value of the group (map then max) so the preview always shows newest date #}
+                    <small class="text-muted" data-iso="{{ meeting.list|map(attribute='downloaded_at')|max }}">{{ meeting.list|map(attribute='downloaded_at')|max }}</small>
+                  </td>
+                  <td><span class="badge bg-secondary">{{ meeting.list|length }}</span></td>
+                </tr>
+                <tr class="file-details d-none" data-meeting-id="{{ meeting.grouper }}">
+                  <td colspan="6" class="p-0">
+                    <div class="bg-light p-3">
+                      <div class="table-responsive">
+                        <table class="table table-sm mb-0">
+                          <thead>
+                            <tr>
+                              <th class="sortable" data-field="file_type">Type <span class="sort-arrow small"></span></th>
+                              <th class="sortable" data-field="file_size">Size <span class="sort-arrow small"></span></th>
+                              <th class="sortable" data-field="downloaded_at">Downloaded <span class="sort-arrow small"></span></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {% for dl in meeting.list|sort(attribute='downloaded_at', reverse=true) %}
+                            <tr>
+                              <td>
+                                <span class="file-type-badge bg-primary bg-opacity-10 text-primary">
+                                  {{ dl.file_type }}
+                                  <small class="text-muted">({{ dl.file_type_code }})</small>
+                                </span>
+                              </td>
+                              <td><small class="text-muted">{{ "%.1f"|format(dl.file_size / 1024 / 1024) }} MB</small></td>
+                              <td><small class="text-muted" data-iso="{{ dl.downloaded_at }}">{{ dl.downloaded_at }}</small></td>
+                            </tr>
+                            {% endfor %}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+                {% else %}
+                <tr>
+                  <td colspan="5" class="text-center text-muted py-4">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" class="bi bi-inbox d-block mx-auto mb-2" viewBox="0 0 16 16">
+                      <path d="M4.98 4a.5.5 0 0 0-.39.188L1.54 8H6a.5.5 0 0 1 .5.5 1.5 1.5 0 1 0 3 0A.5.5 0 0 1 10 8h4.46l-3.05-3.812A.5.5 0 0 0 11.02 4H4.98zm9.954 5H10.45a2.5 2.5 0 0 1-4.9 0H1.066l.32 2.562a.5.5 0 0 0 .497.438h12.234a.5.5 0 0 0 .496-.438L14.933 9zM3.809 3.563A1.5 1.5 0 0 1 4.981 3h6.038a1.5 1.5 0 0 1 1.172.563l3.7 4.625a.5.5 0 0 1 .105.374l-.39 3.124A1.5 1.5 0 0 1 14.117 13H1.883a1.5 1.5 0 0 1-1.489-1.314l-.39-3.124a.5.5 0 0 1 .106-.374l3.7-4.625z"/>
+                    </svg>
+                    No downloads yet
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <!-- Card footer with Clear History action -->
+          <div class="mt-3 d-flex justify-content-end">
+            <button id="clearHistoryBtn" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#confirmClearModal">
+              Clear History
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Clear Modal -->
+<div class="modal fade" id="confirmClearModal" tabindex="-1" aria-labelledby="confirmClearModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="confirmClearModalLabel">Clear Download History</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Are you sure? This will permanently delete your download history and cannot be restored.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" id="confirmClearBtn" class="btn btn-danger btn-sm">Yes, Clear</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+            <script>
+            document.addEventListener('DOMContentLoaded', function() {
+              // Password toggle functionality
+              document.querySelectorAll('.toggle-password').forEach(toggle => {
+                toggle.addEventListener('click', function(e) {
+                  const input = this.parentElement.querySelector('input');
+                  const type = input.getAttribute('type') === 'password' ? 'text' : 'password';
+                  input.setAttribute('type', type);
+                  
+                  // Toggle the eye icon
+                  const eyeIcon = this.querySelector('svg');
+                  if (type === 'password') {
+                    eyeIcon.innerHTML = `<path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/>`;
+                  } else {
+                    eyeIcon.innerHTML = `<path d="m10.79 12.912-1.614-1.615a3.5 3.5 0 0 1-4.474-4.474l-2.06-2.06C.938 6.278 0 8 0 8s3 5.5 8 5.5a7.029 7.029 0 0 0 2.79-.588zM5.21 3.088A7.028 7.028 0 0 1 8 2.5c5 0 8 5.5 8 5.5s-.939 1.721-2.641 3.238l-2.062-2.062a3.5 3.5 0 0 0-4.474-4.474L5.21 3.089z"/><path d="M5.525 7.646a2.5 2.5 0 0 0 2.829 2.829l-2.83-2.829zm4.95.708-2.829-2.83a2.5 2.5 0 0 1 2.829 2.829zm3.171 6-12-12 .708-.708 12 12-.708.708z"/>`;
+                  }
+                });
+              });
+            });
+            </script>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  // Toggle file details per meeting
+  function toggleDetailsForRow(btn, expand) {
+    const meetingId = btn.closest('tr').dataset.meetingId;
+    const detailsRow = document.querySelector(`.file-details[data-meeting-id="${meetingId}"]`);
+    const chevron = btn.querySelector('svg');
+    if (expand === undefined) expand = detailsRow.classList.contains('d-none');
+    if (expand) {
+      detailsRow.classList.remove('d-none');
+      chevron.style.transform = 'rotate(90deg)';
+      // ensure details table has a sensible default sort (by file_type) when first expanded
+      ensureDetailsSorted(detailsRow);
+    } else {
+      detailsRow.classList.add('d-none');
+      chevron.style.transform = '';
+    }
+    chevron.style.transition = 'transform 0.18s';
+  }
+
+  document.querySelectorAll('.toggle-files').forEach(btn => {
+    btn.addEventListener('click', function() { toggleDetailsForRow(this); });
+  });
+
+  // Toggle all expand/collapse
+  const toggleAllBtn = document.getElementById('toggleAll');
+  const toggleAllIcon = document.getElementById('toggleAllIcon');
+  let allExpanded = false;
+  toggleAllBtn.addEventListener('click', () => {
+    allExpanded = !allExpanded;
+    document.querySelectorAll('.toggle-files').forEach(btn => toggleDetailsForRow(btn, allExpanded));
+    // rotate master icon to indicate state
+    toggleAllIcon.style.transform = allExpanded ? 'rotate(90deg)' : '';
+  });
+
+  // Search functionality: hide both meeting rows and details rows when not matched
+  const searchInput = document.getElementById('searchDownloads');
+  searchInput.addEventListener('input', function() {
+    const term = this.value.trim().toLowerCase();
+    document.querySelectorAll('.meeting-row').forEach(row => {
+      const topic = row.querySelector('td:nth-child(3)').textContent.toLowerCase();
+      const meetingId = row.querySelector('td:nth-child(2)').textContent.toLowerCase();
+      const matches = !term || topic.includes(term) || meetingId.includes(term);
+      row.style.display = matches ? '' : 'none';
+      const detailsRow = document.querySelector(`.file-details[data-meeting-id="${row.dataset.meetingId}"]`);
+      detailsRow.style.display = matches ? '' : 'none';
+    });
+  });
+
+  // Sorting by clicking table headers (meeting_id, topic, downloaded_at)
+  const headers = document.querySelectorAll('#downloadsTable thead th.sortable');
+  let currentSort = { field: 'downloaded_at', asc: false };
+
+  function getRowValueForField(row, field) {
+    if (field === 'meeting_id') return row.querySelector('td:nth-child(2)').textContent.trim().toLowerCase();
+    if (field === 'topic') return row.querySelector('td:nth-child(3)').textContent.trim().toLowerCase();
+    if (field === 'downloaded_at') {
+      // Prefer ISO value stored in data-iso on the small tag for reliable sorting
+      const small = row.querySelector('td:nth-child(5) [data-iso]');
+      if (small && small.getAttribute('data-iso')) return small.getAttribute('data-iso');
+      return row.querySelector('td:nth-child(5)').textContent.trim();
+    }
+    if (field === 'start_time') {
+      // start_time is in the 3rd or 4th cell depending on column order; use data-iso if present
+      const small = row.querySelector('td:nth-child(4) [data-iso]') || row.querySelector('td:nth-child(3) [data-iso]');
+      if (small && small.getAttribute('data-iso')) return small.getAttribute('data-iso');
+      return row.querySelector('td:nth-child(4)')?.textContent.trim() || '';
+    }
+    return '';
+  }
+
+  function sortTableBy(field) {
+    const tbody = document.querySelector('#downloadsTable tbody');
+    const rows = Array.from(document.querySelectorAll('.meeting-row'));
+    // toggle asc if same field
+    if (currentSort.field === field) currentSort.asc = !currentSort.asc; else { currentSort.field = field; currentSort.asc = true; }
+
+    rows.sort((a, b) => {
+      const aVal = getRowValueForField(a, field);
+      const bVal = getRowValueForField(b, field);
+      // Try date compare for downloaded_at
+      if (field === 'downloaded_at') {
+        // parse ISO-like dates; fallback to string compare
+        const aDate = Date.parse(aVal) || 0;
+        const bDate = Date.parse(bVal) || 0;
+        return currentSort.asc ? aDate - bDate : bDate - aDate;
+      }
+      return currentSort.asc ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+    });
+
+    // update sort indicators UI (use triangles like index page)
+    headers.forEach(h => {
+      const arrow = document.getElementById('arrow_' + h.dataset.field);
+      if (!arrow) return;
+      if (h.dataset.field === currentSort.field) arrow.innerHTML = currentSort.asc ? '&#9650;' : '&#9660;'; else arrow.innerHTML = '';
+    });
+
+    rows.forEach(r => {
+      const meetingId = r.dataset.meetingId;
+      const details = document.querySelector(`.file-details[data-meeting-id="${meetingId}"]`);
+      tbody.appendChild(r);
+      tbody.appendChild(details);
+    });
+    // reformat any iso date cells after reordering
+    formatIsoCells();
+  }
+
+  headers.forEach(h => h.addEventListener('click', () => sortTableBy(h.dataset.field)));
+
+  // Initial sort by downloaded_at desc (latest first)
+  sortTableBy('downloaded_at');
+  // Format any date fields that contain data-iso attributes to match index formatting
+  function formatIsoCells() {
+    document.querySelectorAll('[data-iso]').forEach(el => {
+      const iso = el.getAttribute('data-iso');
+      if(!iso) return;
+      try{
+        const d = new Date(iso);
+        const opts = { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false };
+        const txt = d.toLocaleString('en-US', opts).replace(/,\s(\d{2}:\d{2})/, ' $1');
+        el.textContent = txt;
+      }catch(e){ /* ignore formatting errors */ }
+    });
+  }
+  formatIsoCells();
+
+  // Helper: sort file-details table inside a detailsRow by field. tableField: file_type, file_size, downloaded_at
+  function sortDetailsTable(detailsRow, field, asc) {
+    const table = detailsRow.querySelector('table');
+    if(!table) return;
+    const tbody = table.querySelector('tbody');
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    rows.sort((a,b)=>{
+      let va, vb;
+      if(field === 'file_type'){
+        va = a.children[0].innerText.trim().toLowerCase();
+        vb = b.children[0].innerText.trim().toLowerCase();
+      } else if(field === 'file_size'){
+        va = parseFloat(a.children[1].innerText) || 0;
+        vb = parseFloat(b.children[1].innerText) || 0;
+      } else if(field === 'downloaded_at'){
+        va = Date.parse(a.querySelector('[data-iso]')?.getAttribute('data-iso')) || 0;
+        vb = Date.parse(b.querySelector('[data-iso]')?.getAttribute('data-iso')) || 0;
+      } else { va = a.innerText.trim().toLowerCase(); vb = b.innerText.trim().toLowerCase(); }
+      if(va < vb) return asc ? -1 : 1;
+      if(va > vb) return asc ? 1 : -1;
+      return 0;
+    });
+    // apply sorted rows
+    rows.forEach(r=>tbody.appendChild(r));
+    // update dataset to remember last sort
+    detailsRow.dataset.sortField = field;
+    detailsRow.dataset.sortAsc = asc ? '1' : '0';
+    // update arrows in this small table
+    const ths = table.querySelectorAll('thead th.sortable');
+    ths.forEach(th => {
+      const span = th.querySelector('.sort-arrow');
+      if(!span) return;
+      if(th.dataset.field === field) span.innerHTML = asc ? '&#9650;' : '&#9660;'; else span.innerHTML = '';
+    });
+    formatIsoCells();
+  }
+
+  // Ensure a detailsRow is sorted by file_type ascending on first expand
+  function ensureDetailsSorted(detailsRow){
+    if(!detailsRow) return;
+    if(detailsRow.dataset.sortField) return; // already sorted previously
+    sortDetailsTable(detailsRow, 'file_type', true);
+  }
+
+  // Per-expanded-table sorting: attach handlers to file-details small headers
+  document.querySelectorAll('.file-details').forEach(details => {
+    const table = details.querySelector('table');
+    if(!table) return;
+    const ths = table.querySelectorAll('thead th.sortable');
+    ths.forEach(th => {
+      th.style.cursor = 'pointer';
+      th.addEventListener('click', ()=>{
+        const field = th.dataset.field;
+        // determine asc toggle per table
+        const detailsRow = details;
+        let asc = true;
+        if(detailsRow.dataset.sortField === field) asc = detailsRow.dataset.sortAsc !== '1';
+        sortDetailsTable(detailsRow, field, asc);
+      });
+    });
+  });
+
+  // Clear history flow: call API and remove rows on success
+  const confirmClearBtn = document.getElementById('confirmClearBtn');
+  if(confirmClearBtn){
+    confirmClearBtn.addEventListener('click', async function(){
+      this.disabled = true;
+      try{
+        const res = await fetch('/api/clear_history', { method: 'POST', headers: {'Content-Type':'application/json'} });
+        const j = await res.json();
+        if(j.ok){
+          // remove all rows from table body and show 'No downloads yet'
+          const tbody = document.querySelector('#downloadsTable tbody');
+          tbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-4"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" class="bi bi-inbox d-block mx-auto mb-2" viewBox="0 0 16 16"><path d="M4.98 4a.5.5 0 0 0-.39.188L1.54 8H6a.5.5 0 0 1 .5.5 1.5 1.5 0 1 0 3 0A.5.5 0 0 1 10 8h4.46l-3.05-3.812A.5.5 0 0 0 11.02 4H4.98zm9.954 5H10.45a2.5 2.5 0 0 1-4.9 0H1.066l.32 2.562a.5.5 0 0 0 .497.438h12.234a.5.5 0 0 0 .496-.438L14.933 9zM3.809 3.563A1.5 1.5 0 0 1 4.981 3h6.038a1.5 1.5 0 0 1 1.172.563l3.7 4.625a.5.5 0 0 1 .105.374l-.39 3.124A1.5 1.5 0 0 1 14.117 13H1.883a1.5 1.5 0 0 1-1.489-1.314l-.39-3.124a.5.5 0 0 1 .106-.374l3.7-4.625z"/></svg>No downloads yet</td></tr>`;
+          // hide modal
+          const modalEl = document.getElementById('confirmClearModal');
+          const modal = bootstrap.Modal.getInstance(modalEl);
+          if(modal) modal.hide();
+          // show small success alert at top of card
+          const container = document.querySelector('.download-history .card-body');
+          const alert = document.createElement('div');
+          alert.className = 'alert alert-success mt-2';
+          alert.textContent = 'Download history cleared.';
+          container.prepend(alert);
+          setTimeout(()=>{ alert.remove(); }, 3500);
+        } else {
+          alert('Error clearing history: ' + (j.error||'Unknown'));
+        }
+      }catch(e){
+        alert('Network error while clearing history');
+      }finally{ this.disabled = false; }
+    });
+  }
+});
+</script>
+
+<!-- Change Password Modal -->
+<div class="modal fade" id="changePwModal" tabindex="-1" aria-labelledby="changePwModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title" id="changePwModalLabel">Change Password</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body pt-2">
+        <form method="post" action="{{ url_for('account_change_password') }}">
+          <div class="mb-3">
+            <label class="form-label">New Password</label>
+            <div class="input-group">
+              <input name="new_password" required type="password" class="form-control" placeholder="Enter new password" />
+              <button class="btn btn-outline-secondary toggle-password" type="button">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-eye" viewBox="0 0 16 16">
+                  <path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/>
+                  <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="d-grid">
+            <button class="btn btn-primary">Update Password</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  // Password toggle functionality
+  document.querySelectorAll('.toggle-password').forEach(toggle => {
+    toggle.addEventListener('click', function(e) {
+      const input = this.parentElement.querySelector('input');
+      const type = input.getAttribute('type') === 'password' ? 'text' : 'password';
+      input.setAttribute('type', type);
+      
+      // Toggle the eye icon
+      const eyeIcon = this.querySelector('svg');
+      if (type === 'password') {
+        eyeIcon.innerHTML = `<path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/>`;
+      } else {
+        eyeIcon.innerHTML = `<path d="m10.79 12.912-1.614-1.615a3.5 3.5 0 0 1-4.474-4.474l-2.06-2.06C.938 6.278 0 8 0 8s3 5.5 8 5.5a7.029 7.029 0 0 0 2.79-.588zM5.21 3.088A7.028 7.028 0 0 1 8 2.5c5 0 8 5.5 8 5.5s-.939 1.721-2.641 3.238l-2.062-2.062a3.5 3.5 0 0 0-4.474-4.474L5.21 3.089z"/><path d="M5.525 7.646a2.5 2.5 0 0 0 2.829 2.829l-2.83-2.829zm4.95.708-2.829-2.83a2.5 2.5 0 0 1 2.829 2.829zm3.171 6-12-12 .708-.708 12 12-.708.708z"/>`;
+      }
+    });
+  });
+});
+</script>
+</body>
+</html>
