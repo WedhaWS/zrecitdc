@@ -2,155 +2,845 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>ZRec ITDC</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ZRec ITDC - Zoom Downloader</title>
+  
+  <!-- Bootstrap 5 CSS & FontAwesome Icons (.com CDN) -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet">
+  <audio id="bgMusic" loop>
+  <source src="{{ url_for('static', filename='audio/backsound.mp3') }}" type="audio/mpeg">
+  </audio>
+
   <style>
-    /* Ensure the table header sticks to the top of the scrollable results area
-       and has a solid background so it lines up visually with rows. */
+    :root {
+      --primary-color: #0d6efd;
+      --bg-light: #f8f9fa;
+    }
+
+    body {
+      background-color: #f4f6f9;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    .brand-logo { height: 32px; width: auto; display: block; }
+
+    .brand-text { display: inline-flex; align-items: baseline; gap: 6px; line-height: 1; }
+    .brand-zrec {
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      background: linear-gradient(135deg, #2563eb 0%, #06b6d4 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: #2563eb; /* cadangan untuk browser lama */
+    }
+    .brand-itdc {
+      font-size: 1.20rem;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #64748b;
+      padding-left: 8px;
+      border-left: 2px solid #cbd5e1;
+    }
+
+    /* Navbar styling */
+    .navbar {
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+    }
+
+    /* Card customization */
+    .card {
+      border: none;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    .card-title-custom {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #6c757d;
+      margin-bottom: 0.8rem;
+    }
+
+    /* Sidebar Compact Banner */
+    .sidebar-info-box {
+      background: linear-gradient(135deg, #0d6efd, #0b5ed7);
+      color: #ffffff;
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    /* Table & Scroll Container Styling */
+    .results-scroll {
+      max-height: 520px;
+      overflow-x: auto;
+      overflow-y: auto;
+      border-radius: 8px;
+    }
+
+    .results-scroll table {
+      min-width: 1350px;
+      table-layout: fixed;
+    }
+
     .results-scroll table thead th {
       position: sticky;
       top: 0;
-      background: #fff;
-      z-index: 3;
+      background: #ffffff;
+      z-index: 10;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #495057;
+      border-bottom: 2px solid #dee2e6;
+      white-space: nowrap;
     }
-    /* Small fix to ensure the checkbox column stays narrow */
-    .results-scroll table td:first-child, .results-scroll table th:first-child { width: 6%; }
+
+    .table tbody tr {
+      transition: background-color 0.15s ease-in-out;
+    }
+
+    .table tbody tr:hover {
+      background-color: #f1f5f9 !important;
+    }
+
+    .table td {
+      font-size: 0.875rem;
+      vertical-align: middle;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    /* Column Widths */
+    .col-cb { width: 40px; text-align: center; }
+    .col-id { width: 130px; white-space: nowrap !important; }
+    .col-topic { width: 380px; }
+    .col-start { width: 150px; white-space: nowrap !important; }
+    .col-type { width: 120px; text-align: center; white-space: nowrap !important; }
+    .col-size { width: 110px; text-align: right; white-space: nowrap !important; }
+    .col-owner { width: 240px; white-space: nowrap !important; }
+    .col-status { width: 90px; text-align: center; white-space: nowrap !important; }
+
+    /* Custom Scrollbar */
+    .results-scroll::-webkit-scrollbar,
+    .logbox::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .results-scroll::-webkit-scrollbar-thumb,
+    .logbox::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+
+    /* Terminal Log Box */
+    .logbox {
+      background-color: #0f172a;
+      color: #38bdf8;
+      font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+      font-size: 0.8rem;
+      border-radius: 8px;
+      height: 130px;
+      overflow-y: auto;
+      border: 1px solid #1e293b;
+    }
+
+    /* Gradient Progress Bar */
+    .progress {
+      height: 10px;
+      border-radius: 6px;
+      background-color: #f1f5f9;
+    }
+    .progress-bar {
+      background: linear-gradient(90deg, #2563eb, #3b82f6);
+      border-radius: 6px;
+    }
+
+    /* Modal Backdrop */
+    .modal-backdrop-custom {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(15, 23, 42, 0.5);
+      backdrop-filter: blur(4px);
+      z-index: 1050;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Modern Popup Box */
+    .popup-card {
+      background: #ffffff;
+      border-radius: 20px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.12);
+      border: none;
+      position: relative;
+      padding: 24px;
+      max-width: 480px;
+      width: 100%;
+    }
+
+    .popup-close-btn {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #94a3b8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      z-index: 5;
+    }
+
+    .popup-close-btn:hover {
+      background: #f8fafc;
+      color: #475569;
+    }
+
+    .popup-icon-box {
+      width: 72px;
+      height: 72px;
+      border-radius: 16px;
+      background-color: #eff6ff;
+      color: #2563eb;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .btn-pill-primary {
+      background-color: #2563eb;
+      color: #ffffff;
+      border: none;
+      border-radius: 50px;
+      padding: 8px 24px;
+      font-weight: 600;
+      font-size: 0.875rem;
+      transition: all 0.2s;
+    }
+
+    .btn-pill-primary:hover {
+      background-color: #1d4ed8;
+      color: #ffffff;
+    }
+
+    .btn-pill-light {
+      background-color: #f1f5f9;
+      color: #475569;
+      border: none;
+      border-radius: 50px;
+      padding: 8px 24px;
+      font-weight: 600;
+      font-size: 0.875rem;
+      transition: all 0.2s;
+    }
+
+    .btn-pill-light:hover {
+      background-color: #e2e8f0;
+      color: #1e293b;
+    }
+
+    /* ===== Task Scheduler Modal ===== */
+    .ts-card {
+      max-width: 560px;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .ts-header {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8 60%, #1e40af);
+      color: #ffffff;
+      padding: 24px 64px 22px 24px;
+      display: flex;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .ts-header-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.6rem;
+      flex-shrink: 0;
+    }
+
+    .ts-header h5 { margin: 0; font-weight: 700; }
+    .ts-header p { margin: 2px 0 0; font-size: 0.82rem; color: rgba(255, 255, 255, 0.8); }
+
+    .ts-body {
+      padding: 22px 24px 8px;
+      max-height: 68vh;
+      overflow-y: auto;
+    }
+
+    .ts-info {
+      display: flex;
+      gap: 10px;
+      background: #eff6ff;
+      border: 1px solid #dbeafe;
+      color: #1e3a8a;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 0.8rem;
+      line-height: 1.5;
+      margin-bottom: 20px;
+    }
+    .ts-info i { margin-top: 3px; color: #2563eb; }
+
+    .ts-step { display: flex; gap: 12px; margin-bottom: 20px; }
+
+    .ts-step-num {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 0.75rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .ts-step-content { flex: 1; min-width: 0; }
+
+    .ts-label {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #1e293b;
+      margin-bottom: 2px;
+    }
+
+    .ts-hint {
+      font-size: 0.74rem;
+      color: #94a3b8;
+      margin-bottom: 10px;
+    }
+
+    .ts-folder-btn {
+      width: 100%;
+      border: 1.5px dashed #cbd5e1;
+      background: #f8fafc;
+      color: #475569;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      transition: all 0.2s;
+    }
+    .ts-folder-btn:hover {
+      border-color: #2563eb;
+      background: #eff6ff;
+      color: #2563eb;
+    }
+
+    #taskFolderLabel {
+      margin-top: 8px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: #f1f5f9;
+      color: #64748b;
+      font-size: 0.78rem;
+      word-break: break-all;
+      text-align: left;
+    }
+
+    .ts-time {
+      max-width: 180px;
+      border-radius: 12px;
+      border: 1.5px solid #e2e8f0;
+      padding: 9px 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #1e293b;
+    }
+    .ts-time:focus {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+
+    .ts-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .ts-chip input { position: absolute; opacity: 0; pointer-events: none; }
+    .ts-chip { position: relative; }
+    .ts-chip label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 50px;
+      border: 1.5px solid #e2e8f0;
+      background: #ffffff;
+      color: #64748b;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.18s;
+    }
+    .ts-chip label:hover { border-color: #93c5fd; color: #2563eb; }
+    .ts-chip input:checked + label {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #ffffff;
+      box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25);
+    }
+    .ts-chip input:focus-visible + label { box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.3); }
+
+    .ts-warn {
+      display: flex;
+      gap: 10px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 0.76rem;
+      line-height: 1.5;
+      margin-bottom: 18px;
+    }
+    .ts-warn i { margin-top: 3px; color: #d97706; }
+
+    .ts-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 16px 24px 22px;
+      border-top: 1px solid #f1f5f9;
+      background: #ffffff;
+    }
   </style>
 </head>
-<body class="bg-light">
-<nav class="navbar navbar-expand bg-white border-bottom">
-  <div class="container-fluid">
-    <span class="navbar-brand mb-0 h1">Zoom Recording Downloader</span>
+<body>
+
+<!-- Navbar Header -->
+<nav class="navbar navbar-expand bg-white border-bottom sticky-top">
+  <div class="container-fluid px-4">
+    <a class="navbar-brand d-flex align-items-center gap-2 text-decoration-none" href="#">
+      <img src="{{ url_for('static', filename='img/dino.png') }}" alt="ZRec" class="brand-logo" height="32"
+           onerror="this.style.display='none'">
+      <span class="brand-text"><span class="brand-zrec">ZRec</span><span class="brand-itdc">ITDC</span></span>
+    </a>
     <div class="d-flex gap-2 align-items-center">
-      <a href="{{ url_for('account') }}" class="btn btn-outline-secondary btn-sm">Account</a>
+      <a href="{{ url_for('account') }}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm px-3 rounded-pill">
+        <i class="fa-regular fa-user me-1"></i> Account
+      </a>
       {% if session.get('is_admin') %}
-      <a href="{{ url_for('admin_panel') }}" class="btn btn-outline-info btn-sm">Admin Panel</a>
+      <a href="{{ url_for('admin_panel') }}" target="_blank" rel="noopener" class="btn btn-outline-info btn-sm px-3 rounded-pill">
+        <i class="fa-solid fa-user-shield me-1"></i> Admin Panel
+      </a>
       {% endif %}
-      <a href="{{ url_for('logout') }}" class="btn btn-outline-secondary btn-sm">Logout</a>
+      <a href="{{ url_for('logout') }}" class="btn btn-outline-danger btn-sm px-3 rounded-pill">
+        <i class="fa-solid fa-arrow-right-from-bracket me-1"></i> Logout
+      </a>
     </div>
   </div>
 </nav>
 
-<div class="container-fluid py-4">
+<!-- Main Container -->
+<div class="container-fluid px-4 py-3">
   <div class="row g-3">
-    <div class="col-lg-3">
-      <div class="card shadow-sm">
-        <div class="card-body">
-          <h6 class="text-muted">Controls</h6>
-          <div class="mb-2">
-            <label class="form-label small">Date From</label>
-            <input id="date_from" class="form-control" type="date" />
+    
+    <!-- Sidebar -->
+    <div class="col-lg-2">
+      <div class="d-flex flex-column gap-2">
+        
+        <div class="sidebar-info-box shadow-sm d-flex align-items-center justify-content-between">
+          <div>
+            <div class="small text-white-50 fw-semibold text-uppercase" style="font-size: 0.65rem;">Control Center</div>
+            <div class="fw-bold" style="font-size: 0.95rem;">Zoom Downloader</div>
           </div>
-          <div class="mb-2">
-            <label class="form-label small">Date To</label>
-            <input id="date_to" class="form-control" type="date" />
+          <i class="fa-solid fa-gear text-white-50"></i>
+        </div>
+
+        <!-- Card Date & Folder -->
+        <div class="card p-2">
+          <div class="card-title-custom d-flex align-items-center gap-1 mb-2">
+            <i class="fa-solid fa-calendar-days text-primary"></i> Date & Folder
           </div>
+          
+          <div class="mb-2">
+            <label class="form-label small text-secondary fw-semibold mb-1" style="font-size: 0.75rem;">Date From</label>
+            <input id="date_from" class="form-control form-control-sm" type="date" />
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label small text-secondary fw-semibold mb-1" style="font-size: 0.75rem;">Date To</label>
+            <input id="date_to" class="form-control form-control-sm" type="date" />
+          </div>
+
+          <div class="d-grid gap-2 mt-1">
+            <button id="btnFetch" class="btn btn-primary btn-sm fw-semibold py-1 rounded-2 shadow-sm" style="font-size: 0.8rem;">
+              <i class="fa-solid fa-rotate me-1"></i> Fetch
+            </button>
+            
+            <button id="btnChooseFolder" class="btn btn-outline-secondary btn-sm fw-semibold py-1 rounded-2" style="font-size: 0.8rem;">
+              <i class="fa-regular fa-folder-open me-1"></i> Choose Folder
+            </button>
+            
+            <div id="chosenFolder" class="text-muted text-center p-1 rounded border bg-light mt-1" style="font-size: 0.7rem; word-break: break-all;">
+              <i class="fa-solid fa-folder-minus text-secondary me-1"></i> No folder selected
+            </div>
+          </div>
+        </div>
+
+        <!-- Card Actions -->
+        <div class="card p-2">
+          <div class="card-title-custom d-flex align-items-center gap-1 mb-2">
+            <i class="fa-solid fa-list-check text-warning"></i> Actions
+          </div>
+
+          <div class="d-flex gap-1 mb-2">
+            <button id="btnSelectAll" class="btn btn-light border btn-sm flex-fill p-1 fw-semibold text-secondary" style="font-size: 0.75rem;" title="Select All">
+              <i class="fa-solid fa-square-check text-success"></i> All
+            </button>
+            <button id="btnDeselectAll" class="btn btn-light border btn-sm flex-fill p-1 fw-semibold text-secondary" style="font-size: 0.75rem;" title="Deselect All">
+              <i class="fa-solid fa-square-xmark text-danger"></i> Reset
+            </button>
+          </div>
+
           <div class="d-grid gap-2">
-            <button id="btnFetch" class="btn btn-primary">Fetch Recordings</button>
-            <button id="btnChooseFolder" class="btn btn-outline-secondary">Choose Download Folder</button>
-            <div id="chosenFolder" class="small text-muted mt-1">No folder selected</div>
+            <button id="btnDownload" class="btn btn-success btn-sm fw-semibold py-1 rounded-2 shadow-sm" style="font-size: 0.8rem;">
+              <i class="fa-solid fa-cloud-arrow-down me-1"></i> Download
+            </button>
+          </div>
+        </div>
+
+        <!-- CARD TASK SCHEDULER (server-side, admin only) -->
+        {% if session.get('is_admin') %}
+        <div class="card p-2">
+          <div class="card-title-custom d-flex align-items-center justify-content-between mb-2">
+            <span><i class="fa-solid fa-clock-rotate-left text-info me-1"></i> Task Scheduler</span>
+            <span class="badge bg-secondary" id="schedulerStatusBadge" style="font-size: 0.6rem;">Idle</span>
+          </div>
+
+          <div class="d-grid gap-2">
+            <button id="btnOpenTaskScheduler" class="btn btn-outline-info btn-sm fw-semibold py-1 rounded-2" style="font-size: 0.8rem;">
+              <i class="fa-solid fa-list-check me-1"></i> Manage Tasks
+            </button>
+          </div>
+          <div id="activeTaskInfo" class="mt-2 text-muted text-center p-1 rounded border bg-light" style="font-size: 0.7rem; display: none;">
+            <i class="fa-solid fa-clock text-primary me-1"></i> <span id="activeTaskText">No Active Task</span>
+          </div>
+        </div>
+        {% endif %}
+
+      </div>
+    </div>
+
+    <!-- Area Tabel -->
+    <div class="col-lg-10">
+      <div class="card p-3">
+        
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+          <div class="d-flex align-items-center gap-3 flex-grow-1" style="max-width: 600px;">
+            <h6 class="mb-0 fw-bold text-dark text-nowrap">
+              <i class="fa-solid fa-list me-2 text-primary"></i>Recordings List
+            </h6>
+            <div class="input-group input-group-sm flex-grow-1">
+              <span class="input-group-text bg-white border-end-0">
+                <i class="fa-solid fa-magnifying-glass text-muted"></i>
+              </span>
+              <input id="searchRecordings" class="form-control border-start-0 ps-0" placeholder="Search topic or owner..." />
+            </div>
+          </div>
+
+          <div class="d-flex align-items-center gap-2">
+            <label for="filter_type" class="small text-secondary fw-semibold mb-0 d-none d-sm-inline">Type:</label>
+            <select id="filter_type" class="form-select form-select-sm" style="width:130px;">
+              <option value="All">All Types</option>
+              <option value="MP4">MP4</option>
+              <option value="M4A">M4A</option>
+              <option value="TXT">TXT</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="results" class="table-responsive results-scroll border">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th class="col-cb"><input type="checkbox" id="selectAllHeader" class="form-check-input" title="Select all" /></th>
+                <th class="col-id sortable" data-sort="meeting_id">ID <span class="sort-arrow" id="arrow_meeting_id"></span></th>
+                <th class="col-topic sortable" data-sort="topic">Topic <span class="sort-arrow" id="arrow_topic"></span></th>
+                <th class="col-start sortable" data-sort="start_time">Start Time <span class="sort-arrow" id="arrow_start_time"></span></th>
+                <th class="col-type sortable" data-sort="file_type">Type <span class="sort-arrow" id="arrow_file_type"></span></th>
+                <th class="col-size sortable" data-sort="file_size">Size <span class="sort-arrow" id="arrow_file_size"></span></th>
+                <th class="col-owner sortable" data-sort="owner_email">Owner <span class="sort-arrow" id="arrow_owner_email"></span></th>
+                <th class="col-status">Status</th>
+              </tr>
+            </thead>
+            <tbody id="resultsBody">
+              <!-- Dynamic Rows -->
+            </tbody>
+          </table>
+        </div>
+
+        <div class="mt-3">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="small fw-semibold text-secondary">System Status: <span id="statusBox" class="text-dark fw-bold">Ready</span></span>
+          </div>
+
+          <div id="logArea" class="logbox p-3">
+            <div><i class="fa-solid fa-terminal me-2 text-warning"></i>Console ready... waiting for user actions.</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Modal Task List (CRUD) -->
+{% if session.get('is_admin') %}
+<div id="taskListModal" class="modal-backdrop-custom" style="display: none;">
+  <div class="popup-card ts-card" style="max-width: 1040px;">
+    <button class="popup-close-btn" id="closeTaskListModal"><i class="fa-solid fa-xmark"></i></button>
+
+    <div class="ts-header">
+      <div class="ts-header-icon"><i class="fa-solid fa-clock-rotate-left"></i></div>
+      <div>
+        <h5>Task Scheduler</h5>
+        <p>Tasks run on the server every day and download the previous day (H-1).</p>
+      </div>
+    </div>
+
+    <div class="ts-body">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <div class="small text-muted">Tasks keep running after refresh, logout, or server restart. They never delete recordings from Zoom.</div>
+        <button id="btnNewTask" class="btn btn-pill-primary btn-sm"><i class="fa-solid fa-plus me-1"></i> New Task</button>
+      </div>
+
+      <div class="table-responsive border rounded">
+        <table class="table table-sm align-middle mb-0" style="font-size: 0.82rem;">
+          <thead class="table-light">
+            <tr>
+              <th>Name</th><th>Daily at</th><th>Types</th><th>Folder (server)</th><th>Status</th><th>Last run</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="taskListBody"></tbody>
+        </table>
+      </div>
+
+      <div id="taskLogWrap" class="mt-3" style="display: none;">
+        <div class="small fw-semibold text-secondary mb-1" id="taskLogTitle">Logs</div>
+        <pre id="taskLogBox" class="logbox p-2 mb-0" style="height: 180px; white-space: pre-wrap;"></pre>
+      </div>
+    </div>
+    <div style="height: 16px;"></div>
+  </div>
+</div>
+
+<!-- Modal Task Form (create / edit) -->
+<div id="taskSchedulerModal" class="modal-backdrop-custom" style="display: none;">
+  <div class="popup-card ts-card">
+    <button class="popup-close-btn" id="closeTaskSchedulerModal"><i class="fa-solid fa-xmark"></i></button>
+
+    <div class="ts-header">
+      <div class="ts-header-icon"><i class="fa-solid fa-calendar-plus"></i></div>
+      <div>
+        <h5 id="taskFormTitle">New Task</h5>
+        <p>Auto-download recordings every day.</p>
+      </div>
+    </div>
+
+    <div class="ts-body">
+      <div class="ts-info">
+        <i class="fa-solid fa-circle-info"></i>
+        <div>
+          Runs <b>every day</b> at the time you set and downloads all meetings from the
+          <b>previous day (H-1)</b>. Example: set to 01:00, then on the 25th at 01:00
+          all meetings from the 24th are downloaded.
+        </div>
+      </div>
+
+      <div class="ts-step">
+        <div class="ts-step-num">1</div>
+        <div class="ts-step-content">
+          <div class="ts-label">Task name</div>
+          <input id="taskName" class="form-control form-control-sm" type="text" maxlength="80" placeholder="Daily download" />
+        </div>
+      </div>
+
+      <div class="ts-step">
+        <div class="ts-step-num">2</div>
+        <div class="ts-step-content">
+          <div class="ts-label">Download folder (on the server)</div>
+          <div class="ts-hint">Absolute path, e.g. D:\Rekaman\cobazrec or \\nas\share\zoom. Must be writable by the account that runs the app.</div>
+          <input id="taskFolderPath" class="form-control form-control-sm" type="text" placeholder="D:\Rekaman\cobazrec" />
+        </div>
+      </div>
+
+      <div class="ts-step">
+        <div class="ts-step-num">3</div>
+        <div class="ts-step-content">
+          <div class="ts-label">Run every day at</div>
+          <div class="ts-hint">Server time (WITA, UTC+8).</div>
+          <input id="taskStartTime" class="form-control ts-time" type="time" />
+        </div>
+      </div>
+
+      <div class="ts-step">
+        <div class="ts-step-num">4</div>
+        <div class="ts-step-content">
+          <div class="ts-label">File types</div>
+          <div class="ts-hint">Choose which files should be downloaded.</div>
+          <div class="ts-chips">
+            <div class="ts-chip">
+              <input class="task-type" type="checkbox" id="tt_mp4" value="MP4" checked>
+              <label for="tt_mp4"><i class="fa-solid fa-video"></i> MP4</label>
+            </div>
+            <div class="ts-chip">
+              <input class="task-type" type="checkbox" id="tt_m4a" value="M4A">
+              <label for="tt_m4a"><i class="fa-solid fa-microphone"></i> M4A</label>
+            </div>
+            <div class="ts-chip">
+              <input class="task-type" type="checkbox" id="tt_transcript" value="TRANSCRIPT">
+              <label for="tt_transcript"><i class="fa-solid fa-file-lines"></i> Transcript</label>
+            </div>
+            <div class="ts-chip">
+              <input class="task-type" type="checkbox" id="tt_chat" value="CHAT">
+              <label for="tt_chat"><i class="fa-solid fa-comments"></i> Chat</label>
+            </div>
+            <div class="ts-chip">
+              <input class="task-type" type="checkbox" id="tt_cc" value="CC">
+              <label for="tt_cc"><i class="fa-solid fa-closed-captioning"></i> CC</label>
+            </div>
+            <div class="ts-chip">
+              <input class="task-type" type="checkbox" id="tt_timeline" value="TIMELINE">
+              <label for="tt_timeline"><i class="fa-solid fa-bars-staggered"></i> Timeline</label>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="card shadow-sm mt-3">
-        <div class="card-body">
-          <h6 class="text-muted">Actions</h6>
-          <div class="d-flex gap-2 mb-2">
-            <button id="btnSelectAll" class="btn btn-sm btn-success">Select All</button>
-            <button id="btnSelectNotDownloaded" class="btn btn-sm btn-outline-primary">Select Not Downloaded</button>
-            <button id="btnDeselectAll" class="btn btn-sm btn-secondary">Deselect All</button>
-          </div>
-          <div class="d-grid gap-2">
-            <button id="btnDownload" class="btn btn-primary">Download Selected</button>
-            <button id="btnCancel" class="btn btn-danger">Cancel Download</button>
-          </div>
+      <div class="form-check form-switch mb-3">
+        <input class="form-check-input" type="checkbox" role="switch" id="taskEnabled" checked>
+        <label class="form-check-label small" for="taskEnabled">Enabled</label>
+      </div>
+
+      <div class="ts-warn">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <div>
+          Files already downloaded are skipped. Failed runs are retried automatically.
+          Recordings are never deleted from Zoom.
         </div>
       </div>
     </div>
 
-    <div class="col-lg-9">
-      <div class="card shadow-sm">
-        <div class="card-body">
-          <div class="d-flex justify-content-between align-items-center mb-2">
-            <span class="fw-600">Recordings</span>
-            <div class="d-flex gap-2">
-              <select id="filter_type" class="form-select form-select-sm" style="width:auto; max-width:150px;">
-                <option value="All">All Types</option>
-                <option value="MP4">MP4</option>
-                <option value="M4A">M4A</option>
-                <option value="TXT">TXT</option>
-              </select>
-              <input id="searchRecordings" class="form-control form-control-sm" style="max-width:260px;" placeholder="Search recordings..." />
-            </div>
-          </div>
-          <!-- Combined table inside the scrollable results container so header and rows align perfectly -->
-          <div id="results" class="table-responsive results-scroll" style="max-height:400px;overflow:auto;">
-            <table class="table table-striped table-hover mb-0" style="table-layout:auto;width:100%;min-width:980px;">
-              <colgroup>
-                <col style="width:6%">
-                <col style="width:11%">
-                <col style="width:38%">
-                <col style="width:16%">
-                <col style="width:8%">
-                <col style="width:8%">
-                <col style="width:8%">
-                <col style="width:5%">
-              </colgroup>
-              <thead class="table-light">
-                <tr>
-                  <th></th>
-                  <th class="sortable" data-sort="meeting_id">ID <span class="sort-arrow" id="arrow_meeting_id"></span></th>
-                  <th class="sortable" data-sort="topic">Topic <span class="sort-arrow" id="arrow_topic"></span></th>
-                  <th class="sortable" data-sort="start_time">Start <span class="sort-arrow" id="arrow_start_time"></span></th>
-                  <th class="sortable" data-sort="file_type">Type <span class="sort-arrow" id="arrow_file_type"></span></th>
-                  <th class="sortable" data-sort="file_size">Size (MB) <span class="sort-arrow" id="arrow_file_size"></span></th>
-                  <th class="sortable" data-sort="owner_email">Owner <span class="sort-arrow" id="arrow_owner_email"></span></th>
-                  <th style="text-align:center;">Status</th>
-                </tr>
-              </thead>
-              <tbody id="resultsBody">
-                <!-- filled by JS -->
-              </tbody>
-            </table>
-          </div>
+    <div class="ts-footer">
+      <button id="btnCancelTask" class="btn btn-pill-light">Cancel</button>
+      <button id="btnSaveTask" class="btn btn-pill-primary"><i class="fa-solid fa-check me-1"></i> Save Task</button>
+    </div>
+  </div>
+</div>
+{% endif %}
 
-          <div class="mt-3">
-            <div class="small">Status</div>
-            <div id="statusBox" class="p-2 border rounded small">Ready</div>
-            <div class="progress mt-2">
-              <div id="overallBar" class="progress-bar" role="progressbar" style="width:0%">0%</div>
-            </div>
-            <!-- Removed fileBar, only overallBar remains -->
-            <div id="logArea" class="mt-3 border rounded p-2 small text-monospace logbox" style="height:160px; overflow:auto;">Log...</div>
-          </div>
+<!-- Modal Konfirmasi Download -->
+<div id="downloadConfirmBox" class="modal-backdrop-custom" style="display: none;">
+  <div class="popup-card">
+    <button class="popup-close-btn" id="cancelDownloadBtn"><i class="fa-solid fa-xmark"></i></button>
+    
+    <div class="d-flex gap-3 align-items-start">
+      <div class="popup-icon-box" style="background-color: #eff6ff; color: #2563eb;">
+        <i class="fa-solid fa-circle-question" style="font-size: 2.2rem;"></i>
+      </div>
+      <div class="flex-grow-1">
+        <h5 class="fw-bold text-dark mb-1">Confirm Download</h5>
+        <p class="small text-muted mb-2">Files are saved to your folder. Zoom recordings are not deleted.</p>
+        <div id="deleteSummary" class="p-2 bg-light rounded border small text-secondary mb-3"></div>
+        <input type="checkbox" id="chkDeleteAfter" disabled hidden>
+        <div class="d-flex gap-2 justify-content-end">
+          <button id="confirmDownloadBtn" class="btn btn-pill-primary px-4">Proceed</button>
         </div>
       </div>
     </div>
   </div>
 </div>
 
-<!-- Download confirmation modal -->
-<div id="downloadConfirmBox" style="display:none; position:fixed; left:0; top:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:1050;">
-  <div style="max-width:520px; margin:80px auto; background:#fff; padding:18px; border-radius:6px;">
-    <h6>Confirm download</h6>
-    <div class="small text-muted mb-2">Do you want to delete the recording(s) from Zoom storage after they are successfully downloaded? (If no, proceed immediately to confirm wtihout ticking the box)</div>
-    <div id="deleteSummary" class="mb-2 small text-muted"></div>
-    <div class="form-check mb-2">
-      <input class="form-check-input" type="checkbox" value="" id="chkDeleteAfter">
-      <label class="form-check-label small" for="chkDeleteAfter">
-        Yes, delete selected meeting recordings from Zoom storage after successful download (cannot be undone)
-      </label>
+<!-- POP-UP MODAL FETCH -->
+<div id="fetchModal" class="modal-backdrop-custom" style="display: none;">
+  <div class="popup-card">
+    <button class="popup-close-btn" id="closeFetchModal"><i class="fa-solid fa-xmark"></i></button>
+    
+    <div class="d-flex gap-3 align-items-center">
+      <div class="popup-icon-box">
+        <div class="spinner-border text-primary" role="status" style="width: 2rem; height: 2rem;">
+          <span class="visually-hidden">Loading...</span>
+        </div>
+      </div>
+      <div>
+        <h5 class="fw-bold text-dark mb-1">Fetching Recordings</h5>
+        <p class="small text-muted mb-0">Communicating with Zoom API to get recordings...</p>
+      </div>
     </div>
+  </div>
+</div>
+
+<!-- POP-UP MODAL DOWNLOAD PROGRESS -->
+<div id="progressModal" class="modal-backdrop-custom" style="display: none;">
+  <div class="popup-card">
+    <button class="popup-close-btn" id="modalBtnCloseIcon"><i class="fa-solid fa-xmark"></i></button>
+    
+    <div class="d-flex gap-3 align-items-start mb-3 pe-5">
+      <div class="popup-icon-box" id="modalIconContainer" style="background-color: #eff6ff;">
+        <div id="modalSpinner" class="spinner-border text-primary" role="status" style="width: 2rem; height: 2rem;">
+          <span class="visually-hidden">Loading...</span>
+        </div>
+        <i class="fa-solid fa-circle-check text-success" id="modalHeaderIcon" style="display: none; font-size: 2.5rem;"></i>
+      </div>
+
+      <div class="flex-grow-1">
+        <div class="d-flex align-items-center justify-content-between mb-1">
+          <h5 class="fw-bold text-dark mb-0" id="modalProgressTitle">Downloading...</h5>
+          <span class="badge bg-primary-subtle text-primary fw-bold px-2 py-1 rounded-pill" id="modalBatchBadge">0 / 0</span>
+        </div>
+        <p class="small text-muted mb-0 text-truncate" id="modalCurrentFileName" style="max-width: 260px;">Preparing...</p>
+        <span class="small text-secondary" id="modalCurrentFileTopic">Topic: -</span>
+      </div>
+    </div>
+
+    <!-- Progress Bar -->
+    <div class="mb-4">
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="small fw-semibold text-secondary">Overall Progress</span>
+        <span class="small fw-bold text-primary" id="modalOverallPercent">0%</span>
+      </div>
+      <div class="progress">
+        <div id="modalOverallBar" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- Actions -->
     <div class="d-flex gap-2 justify-content-end">
-      <button id="confirmDownloadBtn" class="btn btn-primary">Confirm</button>
-      <button id="cancelDownloadBtn" class="btn btn-secondary">Cancel</button>
+      <button id="modalBtnCancel" class="btn btn-pill-light">Cancel</button>
+      <button id="modalBtnClose" class="btn btn-pill-primary" style="display: none;">Done</button>
     </div>
   </div>
 </div>
 
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+<script src="{{ url_for('static', filename='js/scheduler.js') }}"></script>
 </body>
 </html>
