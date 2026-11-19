@@ -3,9 +3,10 @@
 Task Scheduler berbasis server untuk ZRec ITDC.
 
 - Jadwal disimpan di SQLite (scheduler.db), jadi tidak hilang saat refresh,
-  logout, atau restart server.
+  logout, atau restart server. Setiap task dimiliki oleh satu username (owner).
 - Setiap task: jalan tiap hari pada jam tertentu, mengunduh meeting H-1
-  ke folder di server. Tidak pernah menghapus rekaman di Zoom.
+  ke folder tujuan (path jaringan \\\\IP\\share atau folder server).
+  Tidak pernah menghapus rekaman di Zoom.
 - Kalau server mati saat jam jadwal, task tetap jalan begitu server hidup
   (catch-up maksimal MAX_CATCHUP_DAYS hari).
 - Kalau gagal, dicoba lagi tiap RETRY_DELAY detik. Hari baru dianggap selesai
@@ -90,6 +91,10 @@ def init_scheduler_db():
             CREATE INDEX IF NOT EXISTS idx_task_logs_task ON task_logs(task_id, id);
             """
         )
+        # Kolom owner (username pemilik task) untuk database lama
+        cols = [r[1] for r in c.execute("PRAGMA table_info(tasks)")]
+        if "owner" not in cols:
+            c.execute("ALTER TABLE tasks ADD COLUMN owner TEXT")
 
 
 # ------------------------------------------------------------------ helpers
@@ -194,23 +199,47 @@ def _list_raw():
     return [_row_to_task(r) for r in rows]
 
 
-def list_tasks():
-    return [_public(t) for t in _list_raw()]
+def list_tasks(owner=None):
+    """owner=None -> semua task (admin). Selain itu hanya milik username tsb."""
+    return [_public(t) for t in _list_raw() if owner is None or t.get("owner") == owner]
 
 
 def _check_folder(path):
-    path = str(path or "").strip().strip('"')
+    path = str(path or "").strip().strip('"').strip("'")
     if not path:
         raise ValueError("Folder path is required")
+    path = os.path.expandvars(os.path.expanduser(path))
     if not os.path.isabs(path):
-        raise ValueError("Folder must be an absolute path on the server, e.g. D:\\Rekaman\\cobazrec")
+        raise ValueError(
+            "Folder must be an absolute path, "
+            "e.g. \\\\192.168.1.25\\ZRec or D:\\Rekaman\\zrec"
+        )
     path = os.path.normpath(path)
+
+    drive, _ = os.path.splitdrive(path)
+    is_unc = drive.startswith("\\\\")
+    if drive and not is_unc and not os.path.exists(drive + "\\"):
+        raise ValueError(
+            f"Drive {drive} does not exist on the server. "
+            "Check that the drive is connected, or use a UNC path (\\\\PC\\share)."
+        )
+
+    probe = os.path.join(path, ".write_test_%d" % os.getpid())
     try:
         os.makedirs(path, exist_ok=True)
-        probe = os.path.join(path, ".write_test_%d" % os.getpid())
         with open(probe, "w") as f:
             f.write("ok")
         os.remove(probe)
+    except PermissionError:
+        raise ValueError(
+            f"Access denied to '{path}'. Pastikan folder di-share dengan izin Full Control/Modify, "
+            "dan kredensial PC tujuan sudah disimpan di server (cmdkey)."
+        )
+    except FileNotFoundError:
+        raise ValueError(
+            f"Path '{path}' cannot be reached. Cek nama share, IP PC tujuan, "
+            "dan pastikan PC tersebut menyala. Pakai path \\\\IP\\share, bukan drive yang di-map."
+        )
     except OSError as e:
         raise ValueError(f"Folder is not writable by the server: {e}")
     return path
@@ -242,7 +271,7 @@ def _validate(data):
     return out
 
 
-def create_task(data):
+def create_task(data, owner=None):
     for k in ("run_time", "types", "folder"):
         if k not in data:
             raise ValueError(f"Missing field: {k}")
@@ -250,8 +279,8 @@ def create_task(data):
     now = _stamp()
     with _db() as c:
         cur = c.execute(
-            "INSERT INTO tasks(name, run_time, types, folder, enabled, last_done_target, created_at, updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO tasks(name, run_time, types, folder, enabled, last_done_target, created_at, updated_at, owner) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
             (
                 v.get("name", "Daily download"),
                 v["run_time"],
@@ -261,10 +290,11 @@ def create_task(data):
                 _initial_cursor(v["run_time"]),
                 now,
                 now,
+                owner,
             ),
         )
         tid = cur.lastrowid
-    _log(tid, "INFO", f"Task created: daily at {v['run_time']}, types {', '.join(v['types'])}, folder {v['folder']}")
+    _log(tid, "INFO", f"Task created by {owner}: daily at {v['run_time']}, types {', '.join(v['types'])}, folder {v['folder']}")
     return _public(get_task(tid))
 
 

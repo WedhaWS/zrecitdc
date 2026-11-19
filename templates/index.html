@@ -526,8 +526,7 @@
           </div>
         </div>
 
-        <!-- CARD TASK SCHEDULER (server-side, admin only) -->
-        {% if session.get('is_admin') %}
+        <!-- CARD TASK SCHEDULER (server-side, semua user) -->
         <div class="card p-2">
           <div class="card-title-custom d-flex align-items-center justify-content-between mb-2">
             <span><i class="fa-solid fa-clock-rotate-left text-info me-1"></i> Task Scheduler</span>
@@ -543,7 +542,6 @@
             <i class="fa-solid fa-clock text-primary me-1"></i> <span id="activeTaskText">No Active Task</span>
           </div>
         </div>
-        {% endif %}
 
       </div>
     </div>
@@ -613,7 +611,6 @@
 </div>
 
 <!-- Modal Task List (CRUD) -->
-{% if session.get('is_admin') %}
 <div id="taskListModal" class="modal-backdrop-custom" style="display: none;">
   <div class="popup-card ts-card" style="max-width: 1040px;">
     <button class="popup-close-btn" id="closeTaskListModal"><i class="fa-solid fa-xmark"></i></button>
@@ -628,7 +625,7 @@
 
     <div class="ts-body">
       <div class="d-flex justify-content-between align-items-center mb-2">
-        <div class="small text-muted">Tasks keep running after refresh, logout, or server restart. They never delete recordings from Zoom.</div>
+        <div class="small text-muted">Tasks tersimpan per username dan tetap jalan setelah logout, refresh, atau restart server. Rekaman tidak pernah dihapus dari Zoom.</div>
         <button id="btnNewTask" class="btn btn-pill-primary btn-sm"><i class="fa-solid fa-plus me-1"></i> New Task</button>
       </div>
 
@@ -636,7 +633,7 @@
         <table class="table table-sm align-middle mb-0" style="font-size: 0.82rem;">
           <thead class="table-light">
             <tr>
-              <th>Name</th><th>Daily at</th><th>Types</th><th>Folder (server)</th><th>Status</th><th>Last run</th><th>Actions</th>
+              <th>Name</th><th>Daily at</th><th>Types</th><th>Folder</th><th>Status</th><th>Last run</th><th>Actions</th>
             </tr>
           </thead>
           <tbody id="taskListBody"></tbody>
@@ -686,9 +683,9 @@
       <div class="ts-step">
         <div class="ts-step-num">2</div>
         <div class="ts-step-content">
-          <div class="ts-label">Download folder (on the server)</div>
-          <div class="ts-hint">Absolute path, e.g. D:\Rekaman\cobazrec or \\nas\share\zoom. Must be writable by the account that runs the app.</div>
-          <input id="taskFolderPath" class="form-control form-control-sm" type="text" placeholder="D:\Rekaman\cobazrec" />
+          <div class="ts-label">Download folder</div>
+          <div class="ts-hint">The shared folder path on the client PC, for example: \\192.168.1.25\ZRec. The server writes data to this location every day, even when you are logged out.</div>
+          <input id="taskFolderPath" class="form-control form-control-sm" type="text" placeholder="\\192.168.1.25\ZRec" />
         </div>
       </div>
 
@@ -755,7 +752,6 @@
     </div>
   </div>
 </div>
-{% endif %}
 
 <!-- Modal Konfirmasi Download -->
 <div id="downloadConfirmBox" class="modal-backdrop-custom" style="display: none;">

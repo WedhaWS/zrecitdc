@@ -160,7 +160,7 @@
     if (!payload.types.length) return alert("Please choose at least one file type.");
 
     const btn = $("btnSaveTask");
-    btn.disabled  = true;
+    btn.disabled = true;
     try {
       const j = editingId
         ? await api("PUT", `${API}/${editingId}`, payload)

@@ -678,40 +678,6 @@ def api_file():
 @login_required
 def api_delete_meeting():
     return jsonify({"ok": False, "error": "Deleting Zoom recordings is disabled"}), 403
-    data = request.json or {}
-    meeting_id = data.get('meeting_id')
-    selected_keys = data.get('selected_keys') or []
-    if not meeting_id:
-        return jsonify({'ok': False, 'error': 'Missing meeting_id'}), 400
-
-    uid = session.get('uid')
-    if not uid:
-        return jsonify({'ok': False, 'error': 'Not logged in'}), 401
-    user_recordings = RECORDINGS.get(uid, [])
-    meeting_keys = {r['key'] for r in user_recordings if r.get('meeting_id') == meeting_id}
-    if not meeting_keys or set(selected_keys) != meeting_keys:
-        return jsonify({'ok': False, 'error': 'Deletion requires selecting all files for the meeting'}), 400
-
-    token = session.get('access_token')
-    if not token:
-        try:
-            token, extra = get_access_token_from_credentials(ZOOM_CREDENTIALS['account_id'], ZOOM_CREDENTIALS['client_id'], ZOOM_CREDENTIALS['client_secret'])
-            if token:
-                session['access_token'] = token
-            else:
-                return jsonify({'ok': False, 'error': 'Failed to obtain access token: ' + str(extra)}), 400
-        except Exception as e:
-            return jsonify({'ok': False, 'error': str(e)}), 500
-
-    headers = {'Authorization': f'Bearer {session.get("access_token")}', 'Content-Type': 'application/json'}
-    url = f"{BASE_URL}meetings/{meeting_id}/recordings"
-    try:
-        resp = requests.delete(url, headers=headers, timeout=30)
-    except Exception as e:
-        return jsonify({'ok': False, 'error': str(e)}), 502
-    if resp.status_code in (204, 200):
-        return jsonify({'ok': True})
-    return jsonify({'ok': False, 'error': f'{resp.status_code} {resp.text}'}), 400
 
 @app.route('/api/my_downloads', methods=['GET'])
 @login_required
@@ -967,14 +933,12 @@ def account_export_excel():
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
-# --- Task Scheduler (disimpan & dijalankan di server, khusus admin) ---
-def api_admin_required(f):
+# --- Task Scheduler per user (disimpan di server, dimiliki oleh username) ---
+def api_user_required(f):
     @wraps(f)
     def inner(*args, **kwargs):
         if "uid" not in session:
             return jsonify({"ok": False, "error": "Not logged in"}), 401
-        if not session.get("is_admin"):
-            return jsonify ({"ok": False, "error": "Admin only"}), 403
         return f(*args, **kwargs)
     return inner
 
@@ -985,30 +949,54 @@ def _task_error(e):
         return jsonify({"ok": False, "error": str(e)}), 400
     return jsonify({"ok": False, "error": str(e)}), 500
 
+def _own_task(task_id):
+    t = task_scheduler.get_task(task_id)
+    if not t:
+        return None
+    if session.get("is_admin") or t.get("owner") == session.get("username"):
+        return t
+    return None
+
+def _check_user_folder(data):
+    """User biasa wajib memakai path jaringan (\\\\IP\\share). Admin bebas."""
+    if "folder" in data and not session.get("is_admin"):
+        f = str(data.get("folder") or "").strip().strip('"')
+        if not f.startswith("\\\\"):
+            raise ValueError("Folder harus berupa path jaringan, contoh: \\\\192.168.1.25\\ZRec")
+
 @app.route("/api/tasks", methods=["GET"])
-@api_admin_required
+@api_user_required
 def api_tasks_list():
-    return jsonify({"ok": True, "tasks": task_scheduler.list_tasks()})
+    owner = None if session.get("is_admin") else session.get("username")
+    return jsonify({"ok": True, "tasks": task_scheduler.list_tasks(owner)})
 
 @app.route("/api/tasks", methods=["POST"])
-@api_admin_required
+@api_user_required
 def api_tasks_create():
     try:
-        return jsonify({"ok": True, "task": task_scheduler.create_task(request.get_json(silent=True) or {})}), 201
+        data = request.get_json(silent=True) or {}
+        _check_user_folder(data)
+        return jsonify({"ok": True, "task": task_scheduler.create_task(data, owner=session.get("username"))}), 201
     except Exception as e:
         return _task_error(e)
 
 @app.route("/api/tasks/<int:task_id>", methods=["PUT"])
-@api_admin_required
+@api_user_required
 def api_tasks_update(task_id):
+    if not _own_task(task_id):
+        return jsonify({"ok": False, "error": "Task not found"}), 404
     try:
-        return jsonify({"ok": True, "task": task_scheduler.update_task(task_id, request.get_json(silent=True) or {})})
+        data = request.get_json(silent=True) or {}
+        _check_user_folder(data)
+        return jsonify({"ok": True, "task": task_scheduler.update_task(task_id, data)})
     except Exception as e:
         return _task_error(e)
 
 @app.route("/api/tasks/<int:task_id>", methods=["DELETE"])
-@api_admin_required
+@api_user_required
 def api_tasks_delete(task_id):
+    if not _own_task(task_id):
+        return jsonify({"ok": False, "error": "Task not found"}), 404
     try:
         task_scheduler.delete_task(task_id)
         return jsonify({"ok": True})
@@ -1016,8 +1004,10 @@ def api_tasks_delete(task_id):
         return _task_error(e)
 
 @app.route("/api/tasks/<int:task_id>/run", methods=["POST"])
-@api_admin_required
+@api_user_required
 def api_tasks_run(task_id):
+    if not _own_task(task_id):
+        return jsonify({"ok": False, "error": "Task not found"}), 404
     try:
         task_scheduler.start_manual_run(task_id)
         return jsonify({"ok": True})
@@ -1025,9 +1015,9 @@ def api_tasks_run(task_id):
         return _task_error(e)
 
 @app.route("/api/tasks/<int:task_id>/logs", methods=["GET"])
-@api_admin_required
+@api_user_required
 def api_tasks_logs(task_id):
-    if not task_scheduler.get_task(task_id):
+    if not _own_task(task_id):
         return jsonify({"ok": False, "error": "Task not found"}), 404
     return jsonify({"ok": True, "logs": task_scheduler.get_logs(task_id)})
 
@@ -1049,9 +1039,9 @@ if __name__ == "__main__":
     if not DEBUG or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
         start_task_scheduler()
     app.run(
-    host="0.0.0.0",
-    port=443,
-    debug=DEBUG,
-    threaded=True,
-    ssl_context="adhoc"
-)
+        host="0.0.0.0",
+        port=443,
+        debug=DEBUG,
+        threaded=True,
+        ssl_context="adhoc"
+    )

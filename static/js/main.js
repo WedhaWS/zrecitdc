@@ -23,17 +23,13 @@ let wakeLock = null;
 
 let downloadBusy = false;
 
-function formatFileSize(bytesOrMB) {
-  if (!bytesOrMB || bytesOrMB === 0) return '0.00 MB';
-  let sizeInBytes = bytesOrMB > 100000 ? bytesOrMB : bytesOrMB * 1024 * 1024;
-  
-  if (sizeInBytes >= 1073741824) {
-    return (sizeInBytes / 1073741824).toFixed(2) + ' GB';
-  } else if (sizeInBytes >= 1048576) {
-    return (sizeInBytes / 1048576).toFixed(2) + ' MB';
-  } else {
-    return (sizeInBytes / 1024).toFixed(0) + ' KB';
-  }
+function formatFileSize(bytes) {
+  const b = Number(bytes) || 0;
+  if (b <= 0) return '0 KB';
+  if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+  if (b >= 1048576) return (b / 1048576).toFixed(2) + ' MB';
+  if (b >= 1024) return (b / 1024).toFixed(0) + ' KB';
+  return b + ' B';
 }
 
 function renderCircularProgress(pct) {
