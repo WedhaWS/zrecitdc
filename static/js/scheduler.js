@@ -1,15 +1,16 @@
 // static/js/scheduler.js
-// UI Task Scheduler. Semua jadwal disimpan dan dijalankan di server,
-// jadi refresh, logout, atau restart server tidak mengubahnya.
+// Task Scheduler UI. All schedules are stored and executed on the server,
+// so page refreshes, logouts, or server restarts do not reset them.
 (function () {
   "use strict";
   const API = "/api/tasks";
   const $ = (id) => document.getElementById(id);
-  if (!$("btnOpenTaskScheduler")) return; // bukan admin
+  if (!$("btnOpenTaskScheduler")) return;
 
   let tasks = [];
   let editingId = null;
   let logTaskId = null;
+  let logFilter = "all"; // 'all' | 'success' | 'failed'
 
   const esc = (s) =>
     String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
@@ -31,11 +32,19 @@
 
   const listOpen = () => $("taskListModal") && $("taskListModal").style.display === "flex";
 
-  // ---------- Ringkasan di sidebar ----------
+  // ---------- Sidebar & Header Summary ----------
   function renderSummary() {
     const badge = $("schedulerStatusBadge");
     const info = $("activeTaskInfo");
     const text = $("activeTaskText");
+
+    const active = tasks.filter((t) => t.enabled);
+    const runningCount = tasks.filter((t) => t.running).length;
+
+    if ($("statTotalTasks")) $("statTotalTasks").innerText = tasks.length;
+    if ($("statActiveTasks")) $("statActiveTasks").innerText = active.length;
+    if ($("statRunningTasks")) $("statRunningTasks").innerText = runningCount;
+
     if (!badge || !info || !text) return;
 
     if (!tasks.length) {
@@ -44,8 +53,7 @@
       info.style.display = "none";
       return;
     }
-    const active = tasks.filter((t) => t.enabled);
-    if (tasks.some((t) => t.running)) {
+    if (runningCount > 0) {
       badge.className = "badge bg-warning text-dark";
       badge.innerText = "Running";
     } else if (active.length) {
@@ -63,13 +71,17 @@
       ).join("");
   }
 
-  // ---------- Daftar task ----------
+  // ---------- Task List ----------
   function statusBadge(t) {
-    if (t.running) return '<span class="badge bg-warning text-dark">Running</span>';
-    if (!t.enabled) return '<span class="badge bg-secondary">Paused</span>';
+    if (t.running)
+      return '<span class="badge rounded-pill bg-warning text-dark px-2.5"><i class="fa-solid fa-spinner fa-spin me-1"></i>Running</span>';
+    if (!t.enabled)
+      return '<span class="badge rounded-pill bg-secondary px-2.5">Paused</span>';
     if (t.last_status === "error")
-      return `<span class="badge bg-danger" title="${esc(t.last_message)}">Error</span>`;
-    return '<span class="badge bg-success">Active</span>';
+      return `<span class="badge rounded-pill bg-danger px-2.5" title="${esc(t.last_message)}"><i class="fa-solid fa-circle-xmark me-1"></i>Failed</span>`;
+    if (t.last_status === "ok")
+      return `<span class="badge rounded-pill bg-success px-2.5" title="${esc(t.last_message)}"><i class="fa-solid fa-circle-check me-1"></i>Success</span>`;
+    return '<span class="badge rounded-pill bg-success px-2.5"><i class="fa-solid fa-bolt me-1"></i>Active</span>';
   }
 
   function renderList() {
@@ -77,23 +89,32 @@
     if (!body) return;
     if (!tasks.length) {
       body.innerHTML =
-        '<tr><td colspan="7" class="text-center text-muted py-4">No tasks yet. Click <b>New Task</b>.</td></tr>';
+        '<tr><td colspan="7" class="text-center text-muted py-5"><i class="fa-regular fa-calendar-xmark fs-3 d-block mb-2 text-secondary"></i>No scheduled tasks yet. Click <b>+ New Task</b> to create one.</td></tr>';
       return;
     }
     body.innerHTML = tasks.map((t) => `
       <tr>
-        <td class="fw-semibold">${esc(t.name)}</td>
-        <td class="text-nowrap">${esc(t.run_time)}<div class="small text-muted">next: ${esc(t.next_run || "-")}</div></td>
-        <td>${esc((t.types || []).join(", "))}</td>
-        <td class="small" style="word-break:break-all;">${esc(t.folder)}</td>
-        <td>${statusBadge(t)}</td>
-        <td class="small">${esc(t.last_run_at || "-")}<div class="text-muted">${esc(t.last_message || "")}</div></td>
+        <td>
+          <div class="fw-bold text-dark">${esc(t.name)}</div>
+          <div class="small text-muted" style="font-size:0.72rem;">ID #${t.id}</div>
+        </td>
         <td class="text-nowrap">
-          <button class="btn btn-sm btn-outline-secondary" data-act="edit" data-id="${t.id}" title="Edit"><i class="fa-solid fa-pen"></i></button>
-          <button class="btn btn-sm btn-outline-${t.enabled ? "warning" : "success"}" data-act="toggle" data-id="${t.id}" title="${t.enabled ? "Pause" : "Resume"}"><i class="fa-solid fa-${t.enabled ? "pause" : "play"}"></i></button>
-          <button class="btn btn-sm btn-outline-primary" data-act="run" data-id="${t.id}" title="Run now (yesterday's meetings)"${t.running ? " disabled" : ""}><i class="fa-solid fa-bolt"></i></button>
-          <button class="btn btn-sm btn-outline-info" data-act="logs" data-id="${t.id}" title="Logs"><i class="fa-solid fa-terminal"></i></button>
-          <button class="btn btn-sm btn-outline-danger" data-act="delete" data-id="${t.id}" title="Delete"><i class="fa-solid fa-trash"></i></button>
+          <div class="fw-semibold text-primary"><i class="fa-regular fa-clock me-1"></i>${esc(t.run_time)}</div>
+          <div class="small text-muted" style="font-size:0.72rem;">next: ${esc(t.next_run || "-")}</div>
+        </td>
+        <td>${(t.types || []).map((tp) => `<span class="ts-type-tag">${esc(tp)}</span>`).join("")}</td>
+        <td class="small font-monospace text-secondary" style="word-break:break-all; max-width:210px;">${esc(t.folder)}</td>
+        <td>${statusBadge(t)}</td>
+        <td class="small" style="max-width:220px;">
+          <div class="fw-semibold text-dark">${esc(t.last_run_at || "-")}</div>
+          <div class="text-muted text-truncate" style="font-size:0.73rem;" title="${esc(t.last_message || "")}">${esc(t.last_message || "Waiting for schedule")}</div>
+        </td>
+        <td class="text-nowrap text-end">
+          <button class="btn btn-sm btn-outline-secondary ts-act-btn" data-act="edit" data-id="${t.id}" title="Edit Task"><i class="fa-solid fa-pen"></i></button>
+          <button class="btn btn-sm btn-outline-${t.enabled ? "warning" : "success"} ts-act-btn" data-act="toggle" data-id="${t.id}" title="${t.enabled ? "Pause Task" : "Resume Task"}"><i class="fa-solid fa-${t.enabled ? "pause" : "play"}"></i></button>
+          <button class="btn btn-sm btn-outline-primary ts-act-btn" data-act="run" data-id="${t.id}" title="Run Now (H-1)"${t.running ? " disabled" : ""}><i class="fa-solid fa-bolt"></i></button>
+          <button class="btn btn-sm btn-outline-info ts-act-btn" data-act="logs" data-id="${t.id}" title="View Execution Logs"><i class="fa-solid fa-terminal"></i></button>
+          <button class="btn btn-sm btn-outline-danger ts-act-btn" data-act="delete" data-id="${t.id}" title="Delete Task"><i class="fa-solid fa-trash"></i></button>
         </td>
       </tr>`).join("");
   }
@@ -109,22 +130,63 @@
     renderSummary();
     if (listOpen()) {
       renderList();
-      if (logTaskId) loadLogs(logTaskId);
+      if (logTaskId) loadLogs(logTaskId, logFilter);
     }
   }
 
-  async function loadLogs(id) {
+  function updateLogTabUI(counts) {
+    const tabs = $("taskLogTabs");
+    if (!tabs) return;
+    tabs.querySelectorAll("button[data-log-filter]").forEach((btn) => {
+      if (btn.dataset.logFilter === logFilter) {
+        btn.classList.add("active");
+      } else {
+        btn.classList.remove("active");
+      }
+    });
+    if (counts) {
+      if ($("logCountAll")) $("logCountAll").innerText = counts.all ?? 0;
+      if ($("logCountSuccess")) $("logCountSuccess").innerText = counts.success ?? 0;
+      if ($("logCountFailed")) $("logCountFailed").innerText = counts.failed ?? 0;
+    }
+  }
+
+  function formatLogLine(l) {
+    const lvl = String(l.level || "INFO").toUpperCase();
+    let badgeColor = "#38bdf8"; // INFO
+    if (lvl === "SUCCESS") badgeColor = "#34d399";
+    else if (lvl === "FAILED" || lvl === "ERROR") badgeColor = "#f87171";
+    else if (lvl === "WARN") badgeColor = "#fbbf24";
+
+    return `<div><span style="color:#64748b;">${esc(l.ts)}</span> <span style="color:${badgeColor};font-weight:700;">[${esc(lvl)}]</span> <span style="color:#e2e8f0;">${esc(l.message)}</span></div>`;
+  }
+
+  async function loadLogs(id, filter) {
     logTaskId = id;
+    if (filter) logFilter = filter;
+    updateLogTabUI();
+
     const t = tasks.find((x) => x.id === id);
-    $("taskLogTitle").innerText = "Logs: " + (t ? t.name : "#" + id);
+    $("taskLogTitle").innerText = `Console: ${t ? t.name : "#" + id}`;
     $("taskLogWrap").style.display = "block";
+
     try {
-      const j = await api("GET", `${API}/${id}/logs`);
+      const j = await api("GET", `${API}/${id}/logs?status=${encodeURIComponent(logFilter)}`);
+      updateLogTabUI(j.counts);
+
       const box = $("taskLogBox");
-      box.textContent = (j.logs || []).map((l) => `${l.ts} [${l.level}] ${l.message}`).join("\n") || "No logs yet.";
+      const emptyMsg =
+        logFilter === "success"
+          ? '<span style="color:#64748b;">No successful runs recorded yet.</span>'
+          : logFilter === "failed"
+          ? '<span style="color:#64748b;">No failed runs recorded.</span>'
+          : '<span style="color:#64748b;">No logs available yet.</span>';
+
+      const rows = j.logs || [];
+      box.innerHTML = rows.length ? rows.map(formatLogLine).join("") : emptyMsg;
       box.scrollTop = box.scrollHeight;
     } catch (e) {
-      $("taskLogBox").textContent = "Failed to load logs: " + e.message;
+      $("taskLogBox").innerHTML = `<span style="color:#f87171;">Failed to load logs: ${esc(e.message)}</span>`;
     }
   }
 
@@ -181,14 +243,14 @@
     if (!t) return;
     try {
       if (act === "edit") return openForm(t);
-      if (act === "logs") return loadLogs(id);
+      if (act === "logs") return loadLogs(id, "all");
       if (act === "toggle") {
         await api("PUT", `${API}/${id}`, { enabled: !t.enabled });
         appendLog(`Task "${t.name}" ${t.enabled ? "paused" : "resumed"}.`);
       } else if (act === "run") {
         await api("POST", `${API}/${id}/run`);
         appendLog(`Task "${t.name}" started manually.`);
-        loadLogs(id);
+        loadLogs(id, "all");
       } else if (act === "delete") {
         if (!confirm(`Delete task "${t.name}"? Downloaded files are not removed.`)) return;
         await api("DELETE", `${API}/${id}`);
@@ -219,6 +281,15 @@
     const b = e.target.closest("button[data-act]");
     if (b && !b.disabled) onAction(b.dataset.act, Number(b.dataset.id));
   });
+
+  if ($("taskLogTabs")) {
+    $("taskLogTabs").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-log-filter]");
+      if (btn && logTaskId) {
+        loadLogs(logTaskId, btn.dataset.logFilter);
+      }
+    });
+  }
 
   loadTasks(true);
   setInterval(() => loadTasks(true), 10000);

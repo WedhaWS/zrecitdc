@@ -1,16 +1,12 @@
 # scheduler.py
 """
-Task Scheduler berbasis server untuk ZRec ITDC.
+Server-side Task Scheduler for ZRec ITDC.
 
-- Jadwal disimpan di SQLite (scheduler.db), jadi tidak hilang saat refresh,
-  logout, atau restart server. Setiap task dimiliki oleh satu username (owner).
-- Setiap task: jalan tiap hari pada jam tertentu, mengunduh meeting H-1
-  ke folder tujuan (path jaringan \\\\IP\\share atau folder server).
-  Tidak pernah menghapus rekaman di Zoom.
-- Kalau server mati saat jam jadwal, task tetap jalan begitu server hidup
-  (catch-up maksimal MAX_CATCHUP_DAYS hari).
-- Kalau gagal, dicoba lagi tiap RETRY_DELAY detik. Hari baru dianggap selesai
-  hanya kalau semua file berhasil diunduh.
+- Schedules are persisted in SQLite (scheduler.db), so they survive page refreshes,
+  logouts, and server restarts. Each task is owned by a specific username (owner).
+- Strict validation: if even 1 file fails (e.g. 74files/75files), the run is marked as FAILED.
+  Only when all target files are downloaded (e.g. 75files/75files) is it marked as SUCCESS.
+- Every downloaded file is automatically recorded into the owner's Account download history.
 """
 import os
 import json
@@ -24,11 +20,11 @@ from datetime import datetime, timedelta, timezone, date
 import requests
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scheduler.db")
-LOCAL_TZ = timezone(timedelta(hours=8))   # WITA (UTC+8). Ubah kalau server/kantor di zona lain
-CHECK_INTERVAL = 20                       # detik, interval pengecekan jadwal
-RETRY_DELAY = 30 * 60                     # detik, jeda sebelum mencoba ulang task gagal
-MAX_CATCHUP_DAYS = 7                      # maksimal hari tertinggal yang dikejar
-TOKEN_MAX_AGE = 45 * 60                   # token Zoom diperbarui sebelum 1 jam
+LOCAL_TZ = timezone(timedelta(hours=8))   # WITA (UTC+8)
+CHECK_INTERVAL = 20                       # seconds between schedule checks
+RETRY_DELAY = 30 * 60                     # seconds before retrying a failed task
+MAX_CATCHUP_DAYS = 7                      # maximum missed days to catch up
+TOKEN_MAX_AGE = 45 * 60                   # refresh Zoom token before 1 hour
 VALID_TYPES = {"MP4", "M4A", "TRANSCRIPT", "CHAT", "CC", "TIMELINE"}
 
 _deps = {}
@@ -91,7 +87,6 @@ def init_scheduler_db():
             CREATE INDEX IF NOT EXISTS idx_task_logs_task ON task_logs(task_id, id);
             """
         )
-        # Kolom owner (username pemilik task) untuk database lama
         cols = [r[1] for r in c.execute("PRAGMA table_info(tasks)")]
         if "owner" not in cols:
             c.execute("ALTER TABLE tasks ADD COLUMN owner TEXT")
@@ -122,7 +117,7 @@ def _log(task_id, level, msg):
                 "INSERT INTO task_logs(task_id, ts, level, message) VALUES (?,?,?,?)",
                 (task_id, _stamp(), level, str(msg)[:1000]),
             )
-            c.execute("DELETE FROM task_logs WHERE id <= (SELECT MAX(id) FROM task_logs) - 3000")
+            c.execute("DELETE FROM task_logs WHERE id <= (SELECT MAX(id) FROM task_logs) - 5000")
     except Exception:
         pass
     print(f"[scheduler] task {task_id} {level}: {msg}")
@@ -146,9 +141,6 @@ def _advance_cursor(task_id, target):
 
 
 def _initial_cursor(run_time):
-    """Target terakhir yang dianggap sudah beres saat task dibuat/diaktifkan.
-    Jika jam jadwal hari ini sudah lewat, run hari ini dianggap selesai (mulai besok).
-    Jika belum, H-1 akan diunduh pada jam jadwal hari ini."""
     now = _now()
     passed = (now.hour, now.minute) >= _hm(run_time)
     return (now.date() - timedelta(days=1 if passed else 2)).isoformat()
@@ -200,7 +192,6 @@ def _list_raw():
 
 
 def list_tasks(owner=None):
-    """owner=None -> semua task (admin). Selain itu hanya milik username tsb."""
     return [_public(t) for t in _list_raw() if owner is None or t.get("owner") == owner]
 
 
@@ -209,20 +200,27 @@ def _check_folder(path):
     if not path:
         raise ValueError("Folder path is required")
     path = os.path.expandvars(os.path.expanduser(path))
-    if not os.path.isabs(path):
-        raise ValueError(
-            "Folder must be an absolute path, "
-            "e.g. \\\\192.168.1.25\\ZRec or D:\\Rekaman\\zrec"
-        )
-    path = os.path.normpath(path)
 
-    drive, _ = os.path.splitdrive(path)
-    is_unc = drive.startswith("\\\\")
-    if drive and not is_unc and not os.path.exists(drive + "\\"):
-        raise ValueError(
-            f"Drive {drive} does not exist on the server. "
-            "Check that the drive is connected, or use a UNC path (\\\\PC\\share)."
-        )
+    if os.name != "nt" and ((len(path) >= 2 and path[1] == ":") or path.startswith("\\\\")):
+        clean_sub = path.replace(":", "").replace("\\", "/").lstrip("/")
+        base_server_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "downloads")
+        path = os.path.join(base_server_dir, clean_sub)
+    else:
+        if not os.path.isabs(path):
+            raise ValueError(
+                "Folder must be an absolute path, "
+                "e.g. D:\\Rekaman\\cobazrec or /mnt/synod/record-zoom"
+            )
+        path = os.path.normpath(path)
+
+    if os.name == "nt":
+        drive, _ = os.path.splitdrive(path)
+        is_unc = drive.startswith("\\\\")
+        if drive and not is_unc and not os.path.exists(drive + "\\"):
+            raise ValueError(
+                f"Drive {drive} does not exist on the server. "
+                "Check that the drive is connected, or use a UNC path (\\\\PC\\share)."
+            )
 
     probe = os.path.join(path, ".write_test_%d" % os.getpid())
     try:
@@ -232,13 +230,11 @@ def _check_folder(path):
         os.remove(probe)
     except PermissionError:
         raise ValueError(
-            f"Access denied to '{path}'. Pastikan folder di-share dengan izin Full Control/Modify, "
-            "dan kredensial PC tujuan sudah disimpan di server (cmdkey)."
+            f"Access denied to '{path}'. Must be writable by the account that runs the app."
         )
     except FileNotFoundError:
         raise ValueError(
-            f"Path '{path}' cannot be reached. Cek nama share, IP PC tujuan, "
-            "dan pastikan PC tersebut menyala. Pakai path \\\\IP\\share, bukan drive yang di-map."
+            f"Path '{path}' cannot be reached on the server."
         )
     except OSError as e:
         raise ValueError(f"Folder is not writable by the server: {e}")
@@ -315,7 +311,6 @@ def update_task(task_id, data):
         sets.append(f"{col}=?")
         vals.append(val)
 
-    # Ganti jam atau diaktifkan lagi setelah dijeda: jangan mengejar hari yang terlewat
     time_changed = "run_time" in v and v["run_time"] != old["run_time"]
     resumed = v.get("enabled") is True and not old["enabled"]
     if time_changed or resumed:
@@ -346,13 +341,45 @@ def delete_task(task_id):
         raise LookupError("Task not found")
 
 
-def get_logs(task_id, limit=200):
+def get_logs(task_id, limit=300, status_filter=None):
+    """
+    status_filter:
+      - 'success' -> SUCCESS logs only
+      - 'failed'  -> FAILED / ERROR logs only
+      - None / 'all' -> all logs
+    """
     with _db() as c:
-        rows = c.execute(
-            "SELECT ts, level, message FROM task_logs WHERE task_id=? ORDER BY id DESC LIMIT ?",
-            (task_id, int(limit)),
-        ).fetchall()
+        if status_filter == "success":
+            rows = c.execute(
+                "SELECT ts, level, message FROM task_logs WHERE task_id=? AND level='SUCCESS' ORDER BY id DESC LIMIT ?",
+                (task_id, int(limit)),
+            ).fetchall()
+        elif status_filter == "failed":
+            rows = c.execute(
+                "SELECT ts, level, message FROM task_logs WHERE task_id=? AND level IN ('FAILED', 'ERROR') ORDER BY id DESC LIMIT ?",
+                (task_id, int(limit)),
+            ).fetchall()
+        else:
+            rows = c.execute(
+                "SELECT ts, level, message FROM task_logs WHERE task_id=? ORDER BY id DESC LIMIT ?",
+                (task_id, int(limit)),
+            ).fetchall()
     return [dict(r) for r in reversed(rows)]
+
+
+def get_log_counts(task_id):
+    """Return dynamic counters for All, Success, and Failed logs."""
+    with _db() as c:
+        total = c.execute(
+            "SELECT COUNT(*) FROM task_logs WHERE task_id=?", (task_id,)
+        ).fetchone()[0]
+        success = c.execute(
+            "SELECT COUNT(*) FROM task_logs WHERE task_id=? AND level='SUCCESS'", (task_id,)
+        ).fetchone()[0]
+        failed = c.execute(
+            "SELECT COUNT(*) FROM task_logs WHERE task_id=? AND level IN ('FAILED', 'ERROR')", (task_id,)
+        ).fetchone()[0]
+    return {"all": int(total), "success": int(success), "failed": int(failed)}
 
 
 # ------------------------------------------------------------------ Zoom (strict)
@@ -371,7 +398,7 @@ def _zoom_users(headers):
         r = requests.get(f"{base}users", headers=headers, params=params, timeout=30)
         if r.status_code != 200:
             if r.status_code in (400, 403, 404) and not users:
-                return [{"id": "me", "email": "me"}]   # scope users tidak ada
+                return [{"id": "me", "email": "me"}]
             raise RuntimeError(f"Zoom users API {r.status_code}: {r.text[:200]}")
         j = r.json()
         users.extend(j.get("users", []))
@@ -383,9 +410,6 @@ def _zoom_users(headers):
 
 
 def _fetch_strict(token, date_from, date_to):
-    """Seperti fetch_recordings_for_account, tapi melempar error kalau Zoom gagal.
-    Fungsi asli mengabaikan error sehingga hasilnya terlihat 'kosong' dan task bisa
-    salah dianggap selesai."""
     base = _deps["base_url"]
     headers = {"Authorization": f"Bearer {token}"}
     out = []
@@ -468,6 +492,25 @@ def _check_alive(task_id, force):
         raise _Stopped()
 
 
+def _record_to_account_history(task, item):
+    """Record each downloaded file into the task owner's Account download history."""
+    rec_fn = _deps.get("record_download")
+    owner = task.get("owner")
+    if not rec_fn or not owner:
+        return
+    try:
+        rec_fn(
+            owner,
+            str(item.get("meeting_id") or ""),
+            item.get("topic") or "NoTopic",
+            item.get("file_type") or "",
+            int(item.get("file_size") or 0),
+            item.get("start_time") or "",
+        )
+    except Exception as e:
+        print(f"[scheduler] failed to record account history ({owner}): {e}")
+
+
 def _run_target(task, target_date, force):
     tid = task["id"]
     d = date.fromisoformat(target_date)
@@ -483,13 +526,25 @@ def _run_target(task, target_date, force):
     ]
     with _db() as c:
         done = {r["dkey"] for r in c.execute("SELECT dkey FROM task_downloads WHERE task_id=?", (tid,))}
+
+    already_done_count = sum(1 for f in wanted if _dkey(f) in done)
     pending = [f for f in wanted if _dkey(f) not in done]
-    _log(tid, "INFO", f"{target_date}: {len(wanted)} matching file(s), {len(pending)} new")
+    total_expected = len(wanted)
+
+    _log(
+        tid,
+        "INFO",
+        f"[{target_date}] Target files: {total_expected} file(s) "
+        f"({already_done_count} already downloaded, {len(pending)} new in queue)"
+    )
+
     if not pending:
-        return 0, 0
+        return already_done_count, total_expected, 0
 
     range_dir = os.path.join(task["folder"], target_date)
-    saved, failed = 0, []
+    saved_now = 0
+    failed = []
+
     for i, f in enumerate(pending, 1):
         _check_alive(tid, force)
         if time.time() - token_at > TOKEN_MAX_AGE:
@@ -515,20 +570,26 @@ def _run_target(task, target_date, force):
                     "INSERT OR REPLACE INTO task_downloads(task_id, dkey, path, downloaded_at) VALUES (?,?,?,?)",
                     (tid, _dkey(f), dest, _stamp()),
                 )
-            saved += 1
+            _record_to_account_history(task, f)
+            saved_now += 1
             _log(tid, "INFO", f"[{i}/{len(pending)}] Saved: {dest}")
         else:
             try:
                 if os.path.exists(dest) and size and os.path.getsize(dest) < size:
-                    os.remove(dest)   # buang file yang tidak lengkap
+                    os.remove(dest)
             except OSError:
                 pass
-            failed.append(f"{f.get('topic') or f.get('meeting_id')} ({f.get('file_type')}): {msg}")
-            _log(tid, "ERROR", f"[{i}/{len(pending)}] Failed: {failed[-1]}")
+            err_detail = f"{f.get('topic') or f.get('meeting_id')} ({f.get('file_type')}): {msg}"
+            failed.append(err_detail)
+            _log(tid, "ERROR", f"[{i}/{len(pending)}] Failed: {err_detail}")
 
+    total_ok = already_done_count + saved_now
     if failed:
-        raise RuntimeError(f"{len(failed)} of {len(pending)} file(s) failed; {saved} saved")
-    return saved, len(pending)
+        raise RuntimeError(
+            f"RESULT: {total_ok}files/{total_expected}files ({len(failed)} file(s) failed to download)"
+        )
+
+    return total_ok, total_expected, saved_now
 
 
 def _pending_targets(task):
@@ -541,7 +602,11 @@ def _pending_targets(task):
 
 
 def run_task(task_id, force=False):
-    """force=True: unduh H-1 sekarang (file yang sudah pernah diunduh dilewati)."""
+    """
+    Execution validation:
+    - If >= 1 file fails (e.g. 74files/75files) or API error occurs -> log level 'FAILED'
+    - If all files download completely (e.g. 75files/75files) -> log level 'SUCCESS'
+    """
     with _running_lock:
         if task_id in _running:
             return False
@@ -559,26 +624,35 @@ def run_task(task_id, force=False):
         for tgt in targets:
             _log(task_id, "INFO", f"Run started for {tgt}")
             try:
-                saved, total = _run_target(task, tgt, force)
+                total_ok, total_expected, saved_now = _run_target(task, tgt, force)
             except _Stopped:
                 _log(task_id, "WARN", "Run stopped (task disabled or deleted)")
                 return True
             except Exception as e:
-                _log(task_id, "ERROR", f"Run for {tgt} failed: {e}")
+                fail_summary = f"[{tgt}] FAILED - {e}"
+                _log(task_id, "FAILED", fail_summary)
                 _set_status(task_id, "error", f"{tgt}: {e}")
                 if not force:
                     _retry_after[task_id] = _now() + timedelta(seconds=RETRY_DELAY)
-                    _log(task_id, "INFO", f"Will retry in {RETRY_DELAY // 60} minutes")
+                    _log(task_id, "INFO", f"Will retry automatically in {RETRY_DELAY // 60} minutes")
                 return True
+
             _advance_cursor(task_id, tgt)
-            msg = f"{saved} new file(s) saved" if total else "no new files"
-            _log(task_id, "INFO", f"Run for {tgt} finished: {msg}")
-            _set_status(task_id, "ok", f"{tgt}: {msg}")
+            if total_expected == 0:
+                ok_summary = f"[{tgt}] SUCCESS - 0files/0files (no recordings found for this date)"
+            else:
+                ok_summary = (
+                    f"[{tgt}] SUCCESS - {total_ok}files/{total_expected}files downloaded completely "
+                    f"(+{saved_now} new)"
+                )
+            _log(task_id, "SUCCESS", ok_summary)
+            _set_status(task_id, "ok", ok_summary)
+
         _retry_after.pop(task_id, None)
         return True
     except Exception as e:
         traceback.print_exc()
-        _log(task_id, "ERROR", f"Unexpected error: {e}")
+        _log(task_id, "FAILED", f"Unexpected error: {e}")
         return True
     finally:
         with _running_lock:
@@ -619,15 +693,20 @@ def _loop():
         _stop.wait(CHECK_INTERVAL)
 
 
-def start_scheduler(*, creds, get_token, sanitize, download, make_folder, base_url):
-    """Panggil sekali saat aplikasi start (idempotent). Jalankan hanya di satu proses."""
+def start_scheduler(*, creds, get_token, sanitize, download, make_folder, base_url, record_download=None):
+    """Call once when the application starts (idempotent)."""
     global _started
     with _start_lock:
         if _started:
             return
         _deps.update(
-            creds=creds, get_token=get_token, sanitize=sanitize,
-            download=download, make_folder=make_folder, base_url=base_url,
+            creds=creds,
+            get_token=get_token,
+            sanitize=sanitize,
+            download=download,
+            make_folder=make_folder,
+            base_url=base_url,
+            record_download=record_download,
         )
         init_scheduler_db()
         threading.Thread(target=_loop, daemon=True, name="zrec-scheduler").start()

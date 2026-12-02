@@ -477,7 +477,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   searchInput.addEventListener('input', applyFilters);
   searchForm.addEventListener('submit', e => { e.preventDefault(); applyFilters(); });
-
+  
   document.querySelectorAll('.filter-tab').forEach(t => {
     t.addEventListener('click', () => {
       document.querySelectorAll('.filter-tab').forEach(x => x.classList.remove('active'));

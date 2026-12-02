@@ -10,7 +10,7 @@
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet">
   <audio id="bgMusic" loop>
-  <source src="{{ url_for('static', filename='audio/backsound.mp3') }}" type="audio/mpeg">
+    <source src="{{ url_for('static', filename='audio/backsound.mp3') }}" type="audio/mpeg">
   </audio>
 
   <style>
@@ -35,7 +35,7 @@
       -webkit-background-clip: text;
       background-clip: text;
       -webkit-text-fill-color: transparent;
-      color: #2563eb; /* cadangan untuk browser lama */
+      color: #2563eb;
     }
     .brand-itdc {
       font-size: 1.20rem;
@@ -167,20 +167,21 @@
     .modal-backdrop-custom {
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(15, 23, 42, 0.5);
-      backdrop-filter: blur(4px);
+      background: rgba(15, 23, 42, 0.58);
+      backdrop-filter: blur(6px);
       z-index: 1050;
       display: flex;
       align-items: center;
       justify-content: center;
+      padding: 16px;
     }
 
     /* Modern Popup Box */
     .popup-card {
       background: #ffffff;
-      border-radius: 20px;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.12);
-      border: none;
+      border-radius: 22px;
+      box-shadow: 0 25px 55px -12px rgba(15, 23, 42, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.6);
       position: relative;
       padding: 24px;
       max-width: 480px;
@@ -188,6 +189,30 @@
     }
 
     .popup-close-btn {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      z-index: 5;
+      backdrop-filter: blur(4px);
+    }
+
+    .popup-close-btn:hover {
+      background: rgba(255, 255, 255, 0.28);
+      transform: rotate(90deg);
+    }
+
+    .popup-close-btn-light {
       position: absolute;
       top: 18px;
       right: 18px;
@@ -205,7 +230,7 @@
       z-index: 5;
     }
 
-    .popup-close-btn:hover {
+    .popup-close-btn-light:hover {
       background: #f8fafc;
       color: #475569;
     }
@@ -223,19 +248,22 @@
     }
 
     .btn-pill-primary {
-      background-color: #2563eb;
+      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
       color: #ffffff;
       border: none;
       border-radius: 50px;
-      padding: 8px 24px;
+      padding: 8px 22px;
       font-weight: 600;
-      font-size: 0.875rem;
+      font-size: 0.85rem;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
       transition: all 0.2s;
     }
 
     .btn-pill-primary:hover {
-      background-color: #1d4ed8;
+      background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
       color: #ffffff;
+      transform: translateY(-1px);
+      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.36);
     }
 
     .btn-pill-light {
@@ -243,9 +271,9 @@
       color: #475569;
       border: none;
       border-radius: 50px;
-      padding: 8px 24px;
+      padding: 8px 22px;
       font-weight: 600;
-      font-size: 0.875rem;
+      font-size: 0.85rem;
       transition: all 0.2s;
     }
 
@@ -254,44 +282,267 @@
       color: #1e293b;
     }
 
-    /* ===== Task Scheduler Modal ===== */
+    /* ===== Task Scheduler Modal (Grand & Modern Design) ===== */
     .ts-card {
-      max-width: 560px;
+      max-width: 580px;
       padding: 0;
       overflow: hidden;
     }
 
     .ts-header {
-      background: linear-gradient(135deg, #2563eb, #1d4ed8 60%, #1e40af);
+      position: relative;
+      background: radial-gradient(circle at 85% 15%, rgba(56, 189, 248, 0.35), transparent 45%),
+                  linear-gradient(135deg, #1e3a8a 0%, #2563eb 52%, #0284c7 100%);
       color: #ffffff;
-      padding: 24px 64px 22px 24px;
+      padding: 24px 64px 22px 26px;
       display: flex;
       gap: 16px;
       align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
     }
 
     .ts-header-icon {
       width: 56px;
       height: 56px;
       border-radius: 16px;
-      background: rgba(255, 255, 255, 0.18);
-      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.6rem;
+      font-size: 1.55rem;
       flex-shrink: 0;
     }
 
-    .ts-header h5 { margin: 0; font-weight: 700; }
-    .ts-header p { margin: 2px 0 0; font-size: 0.82rem; color: rgba(255, 255, 255, 0.8); }
+    .ts-header h5 { margin: 0; font-weight: 800; letter-spacing: -0.2px; }
+    .ts-header p { margin: 3px 0 0; font-size: 0.82rem; color: rgba(255, 255, 255, 0.85); }
 
-    .ts-body {
-      padding: 22px 24px 8px;
-      max-height: 68vh;
-      overflow-y: auto;
+    .ts-header-stats {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .ts-stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 50px;
+      padding: 3px 11px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: #f8fafc;
+    }
+    .ts-stat-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
     }
 
+    .ts-body {
+      padding: 22px 26px 14px;
+      max-height: 74vh;
+      overflow-y: auto;
+      background: #ffffff;
+    }
+
+    /* Top Banner inside Task List */
+    .ts-banner-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+      border: 1px solid #dbeafe;
+      border-radius: 14px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+    }
+
+    /* Task Table Styling */
+    .ts-table-wrap {
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+    .ts-table thead th {
+      background: #f8fafc;
+      color: #475569;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 11px 14px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .ts-table tbody td {
+      padding: 13px 14px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: middle;
+    }
+    .ts-table tbody tr:last-child td { border-bottom: none; }
+    .ts-table tbody tr:hover { background-color: #f8fafc; }
+
+    .ts-type-tag {
+      display: inline-block;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #dbeafe;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      margin: 1px 2px 1px 0;
+    }
+
+    .ts-act-btn {
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      transition: all 0.15s;
+    }
+    .ts-act-btn:hover { transform: translateY(-1px); }
+
+    /* ===== Grand Dark Console & Segmented Log Filter Pills ===== */
+    .ts-console-shell {
+      margin-top: 18px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid #1e293b;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+      background: #0b1120;
+    }
+    .ts-console-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
+      border-bottom: 1px solid #1e293b;
+    }
+    .ts-console-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #e2e8f0;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .ts-mac-dots {
+      display: inline-flex;
+      gap: 5px;
+    }
+    .ts-mac-dots span {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+
+    /* Segmented Pill Switcher with Counters */
+    .ts-seg-group {
+      display: inline-flex;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid #334155;
+      border-radius: 50px;
+      padding: 3px;
+      gap: 4px;
+    }
+    .ts-seg-btn {
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 50px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .ts-seg-btn:hover { color: #f8fafc; }
+
+    .ts-seg-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 18px;
+      padding: 0 6px;
+      border-radius: 50px;
+      font-size: 0.68rem;
+      font-weight: 800;
+      background: rgba(148, 163, 184, 0.18);
+      color: #cbd5e1;
+      transition: all 0.18s ease;
+    }
+
+    /* Active states per filter */
+    .ts-seg-btn[data-log-filter="all"].active {
+      background: #2563eb;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.45);
+    }
+    .ts-seg-btn[data-log-filter="all"].active .ts-seg-count {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+
+    .ts-seg-btn[data-log-filter="success"].active {
+      background: #10b981;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.45);
+    }
+    .ts-seg-btn[data-log-filter="success"] .ts-seg-count {
+      background: rgba(16, 185, 129, 0.18);
+      color: #34d399;
+    }
+    .ts-seg-btn[data-log-filter="success"].active .ts-seg-count {
+      background: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+    }
+
+    .ts-seg-btn[data-log-filter="failed"].active {
+      background: #ef4444;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.45);
+    }
+    .ts-seg-btn[data-log-filter="failed"] .ts-seg-count {
+      background: rgba(239, 68, 68, 0.18);
+      color: #f87171;
+    }
+    .ts-seg-btn[data-log-filter="failed"].active .ts-seg-count {
+      background: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+    }
+
+    .ts-console-body {
+      background-color: #0b1120;
+      color: #7dd3fc;
+      font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+      font-size: 0.79rem;
+      line-height: 1.55;
+      height: 220px;
+      overflow-y: auto;
+      padding: 12px 16px;
+      margin: 0;
+      white-space: pre-wrap;
+    }
+
+    /* Form Steps */
     .ts-info {
       display: flex;
       gap: 10px;
@@ -312,7 +563,7 @@
       width: 26px;
       height: 26px;
       border-radius: 50%;
-      background: #2563eb;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
       color: #ffffff;
       font-size: 0.75rem;
       font-weight: 700;
@@ -321,6 +572,7 @@
       justify-content: center;
       flex-shrink: 0;
       margin-top: 1px;
+      box-shadow: 0 3px 8px rgba(37, 99, 235, 0.25);
     }
 
     .ts-step-content { flex: 1; min-width: 0; }
@@ -336,34 +588,6 @@
       font-size: 0.74rem;
       color: #94a3b8;
       margin-bottom: 10px;
-    }
-
-    .ts-folder-btn {
-      width: 100%;
-      border: 1.5px dashed #cbd5e1;
-      background: #f8fafc;
-      color: #475569;
-      border-radius: 12px;
-      padding: 10px 14px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      transition: all 0.2s;
-    }
-    .ts-folder-btn:hover {
-      border-color: #2563eb;
-      background: #eff6ff;
-      color: #2563eb;
-    }
-
-    #taskFolderLabel {
-      margin-top: 8px;
-      padding: 8px 12px;
-      border-radius: 10px;
-      background: #f1f5f9;
-      color: #64748b;
-      font-size: 0.78rem;
-      word-break: break-all;
-      text-align: left;
     }
 
     .ts-time {
@@ -526,7 +750,7 @@
           </div>
         </div>
 
-        <!-- CARD TASK SCHEDULER (server-side, semua user) -->
+        <!-- CARD TASK SCHEDULER (server-side, all users) -->
         <div class="card p-2">
           <div class="card-title-custom d-flex align-items-center justify-content-between mb-2">
             <span><i class="fa-solid fa-clock-rotate-left text-info me-1"></i> Task Scheduler</span>
@@ -546,7 +770,7 @@
       </div>
     </div>
 
-    <!-- Area Tabel -->
+    <!-- Table Area -->
     <div class="col-lg-10">
       <div class="card p-3">
         
@@ -612,40 +836,84 @@
 
 <!-- Modal Task List (CRUD) -->
 <div id="taskListModal" class="modal-backdrop-custom" style="display: none;">
-  <div class="popup-card ts-card" style="max-width: 1040px;">
+  <div class="popup-card ts-card" style="max-width: 1100px;">
     <button class="popup-close-btn" id="closeTaskListModal"><i class="fa-solid fa-xmark"></i></button>
 
     <div class="ts-header">
       <div class="ts-header-icon"><i class="fa-solid fa-clock-rotate-left"></i></div>
       <div>
         <h5>Task Scheduler</h5>
-        <p>Tasks run on the server every day and download the previous day (H-1).</p>
+        <p>Automated daily server jobs for previous-day (H-1) Zoom cloud recordings.</p>
+        <div class="ts-header-stats" id="tsHeaderStats">
+          <span class="ts-stat-pill"><span class="dot" style="background:#38bdf8;"></span> <span id="statTotalTasks">0</span> Total</span>
+          <span class="ts-stat-pill"><span class="dot" style="background:#4ade80;"></span> <span id="statActiveTasks">0</span> Active</span>
+          <span class="ts-stat-pill"><span class="dot" style="background:#fbbf24;"></span> <span id="statRunningTasks">0</span> Running</span>
+        </div>
       </div>
     </div>
 
     <div class="ts-body">
-      <div class="d-flex justify-content-between align-items-center mb-2">
-        <div class="small text-muted">Tasks tersimpan per username dan tetap jalan setelah logout, refresh, atau restart server. Rekaman tidak pernah dihapus dari Zoom.</div>
-        <button id="btnNewTask" class="btn btn-pill-primary btn-sm"><i class="fa-solid fa-plus me-1"></i> New Task</button>
+      <div class="ts-banner-bar">
+        <div class="d-flex align-items-center gap-2 small text-secondary">
+          <i class="fa-solid fa-shield-halved text-primary fs-6"></i>
+          <span>Tasks are bound to your account and persist across logout, refresh, or server restarts. Zoom recordings are never deleted.</span>
+        </div>
+        <button id="btnNewTask" class="btn btn-pill-primary btn-sm text-nowrap">
+          <i class="fa-solid fa-plus me-1"></i> New Task
+        </button>
       </div>
 
-      <div class="table-responsive border rounded">
-        <table class="table table-sm align-middle mb-0" style="font-size: 0.82rem;">
-          <thead class="table-light">
+      <div class="table-responsive ts-table-wrap">
+        <table class="table ts-table align-middle mb-0" style="font-size: 0.83rem;">
+          <thead>
             <tr>
-              <th>Name</th><th>Daily at</th><th>Types</th><th>Folder</th><th>Status</th><th>Last run</th><th>Actions</th>
+              <th>Task Name</th>
+              <th>Schedule</th>
+              <th>File Types</th>
+              <th>Destination Folder</th>
+              <th>Status</th>
+              <th>Last Execution</th>
+              <th class="text-end">Actions</th>
             </tr>
           </thead>
           <tbody id="taskListBody"></tbody>
         </table>
       </div>
 
-      <div id="taskLogWrap" class="mt-3" style="display: none;">
-        <div class="small fw-semibold text-secondary mb-1" id="taskLogTitle">Logs</div>
-        <pre id="taskLogBox" class="logbox p-2 mb-0" style="height: 180px; white-space: pre-wrap;"></pre>
+      <!-- Grand Dark Console & Segmented Filter Pills with Counters -->
+      <div id="taskLogWrap" class="ts-console-shell" style="display: none;">
+        <div class="ts-console-bar">
+          <div class="ts-console-title">
+            <span class="ts-mac-dots">
+              <span style="background:#ef4444;"></span>
+              <span style="background:#f59e0b;"></span>
+              <span style="background:#10b981;"></span>
+            </span>
+            <span id="taskLogTitle">Execution Console</span>
+          </div>
+
+          <div class="ts-seg-group" id="taskLogTabs" role="group">
+            <button type="button" class="ts-seg-btn active" data-log-filter="all">
+              <i class="fa-solid fa-terminal"></i>
+              <span>All Logs</span>
+              <span class="ts-seg-count" id="logCountAll">0</span>
+            </button>
+            <button type="button" class="ts-seg-btn" data-log-filter="success">
+              <i class="fa-solid fa-circle-check"></i>
+              <span>Success</span>
+              <span class="ts-seg-count" id="logCountSuccess">0</span>
+            </button>
+            <button type="button" class="ts-seg-btn" data-log-filter="failed">
+              <i class="fa-solid fa-circle-xmark"></i>
+              <span>Failed</span>
+              <span class="ts-seg-count" id="logCountFailed">0</span>
+            </button>
+          </div>
+        </div>
+        <div id="taskLogBox" class="ts-console-body"></div>
       </div>
     </div>
-    <div style="height: 16px;"></div>
+    <div style="height: 18px;"></div>
   </div>
 </div>
 
@@ -658,7 +926,7 @@
       <div class="ts-header-icon"><i class="fa-solid fa-calendar-plus"></i></div>
       <div>
         <h5 id="taskFormTitle">New Task</h5>
-        <p>Auto-download recordings every day.</p>
+        <p>Configure automated daily recording downloads.</p>
       </div>
     </div>
 
@@ -666,8 +934,8 @@
       <div class="ts-info">
         <i class="fa-solid fa-circle-info"></i>
         <div>
-          Runs <b>every day</b> at the time you set and downloads all meetings from the
-          <b>previous day (H-1)</b>. Example: set to 01:00, then on the 25th at 01:00
+          Runs <b>every day</b> at the scheduled time and downloads all meetings from the
+          <b>previous day (H-1)</b>. Example: set to 02:00, then on the 25th at 02:00
           all meetings from the 24th are downloaded.
         </div>
       </div>
@@ -683,9 +951,9 @@
       <div class="ts-step">
         <div class="ts-step-num">2</div>
         <div class="ts-step-content">
-          <div class="ts-label">Download folder</div>
-          <div class="ts-hint">The shared folder path on the client PC, for example: \\192.168.1.25\ZRec. The server writes data to this location every day, even when you are logged out.</div>
-          <input id="taskFolderPath" class="form-control form-control-sm" type="text" placeholder="\\192.168.1.25\ZRec" />
+          <div class="ts-label">Download folder (on the server)</div>
+          <div class="ts-hint">Absolute path, e.g. D:\Rekaman\cobazrec or /mnt/synod/record-zoom. Must be writable by the server app.</div>
+          <input id="taskFolderPath" class="form-control form-control-sm" type="text" placeholder="D:\Rekaman\cobazrec" />
         </div>
       </div>
 
@@ -702,7 +970,7 @@
         <div class="ts-step-num">4</div>
         <div class="ts-step-content">
           <div class="ts-label">File types</div>
-          <div class="ts-hint">Choose which files should be downloaded.</div>
+          <div class="ts-hint">Choose which file types should be downloaded.</div>
           <div class="ts-chips">
             <div class="ts-chip">
               <input class="task-type" type="checkbox" id="tt_mp4" value="MP4" checked>
@@ -753,10 +1021,10 @@
   </div>
 </div>
 
-<!-- Modal Konfirmasi Download -->
+<!-- Confirm Download Modal -->
 <div id="downloadConfirmBox" class="modal-backdrop-custom" style="display: none;">
   <div class="popup-card">
-    <button class="popup-close-btn" id="cancelDownloadBtn"><i class="fa-solid fa-xmark"></i></button>
+    <button class="popup-close-btn-light" id="cancelDownloadBtn"><i class="fa-solid fa-xmark"></i></button>
     
     <div class="d-flex gap-3 align-items-start">
       <div class="popup-icon-box" style="background-color: #eff6ff; color: #2563eb;">
@@ -775,10 +1043,10 @@
   </div>
 </div>
 
-<!-- POP-UP MODAL FETCH -->
+<!-- FETCH MODAL -->
 <div id="fetchModal" class="modal-backdrop-custom" style="display: none;">
   <div class="popup-card">
-    <button class="popup-close-btn" id="closeFetchModal"><i class="fa-solid fa-xmark"></i></button>
+    <button class="popup-close-btn-light" id="closeFetchModal"><i class="fa-solid fa-xmark"></i></button>
     
     <div class="d-flex gap-3 align-items-center">
       <div class="popup-icon-box">
@@ -794,10 +1062,10 @@
   </div>
 </div>
 
-<!-- POP-UP MODAL DOWNLOAD PROGRESS -->
+<!-- DOWNLOAD PROGRESS MODAL -->
 <div id="progressModal" class="modal-backdrop-custom" style="display: none;">
   <div class="popup-card">
-    <button class="popup-close-btn" id="modalBtnCloseIcon"><i class="fa-solid fa-xmark"></i></button>
+    <button class="popup-close-btn-light" id="modalBtnCloseIcon"><i class="fa-solid fa-xmark"></i></button>
     
     <div class="d-flex gap-3 align-items-start mb-3 pe-5">
       <div class="popup-icon-box" id="modalIconContainer" style="background-color: #eff6ff;">

@@ -16,22 +16,21 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill
 import scheduler as task_scheduler
 
-# === Cegah Windows Sleep Saat Server Aktif ===
+# === Prevent Windows Sleep While Server is Active ===
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
 
 def keep_windows_awake():
-    """Mencegah CPU Windows memasuki mode Sleep selama server/aplikasi berjalan."""
+    """Prevent Windows CPU from entering Sleep mode while the server is running."""
     try:
-        if os.name == 'nt':  # Hanya berjalan di OS Windows
+        if os.name == 'nt':
             ctypes.windll.kernel32.SetThreadExecutionState(
                 ES_CONTINUOUS | ES_SYSTEM_REQUIRED
             )
-            print("[INFO] Windows Execution State diatur ke System Required (Cegah Sleep).")
+            print("[INFO] Windows Execution State set to System Required (Prevent Sleep).")
     except Exception as e:
-        print(f"[WARNING] Gagal mengatur Windows Execution State: {e}")
+        print(f"[WARNING] Failed to set Windows Execution State: {e}")
 
-# Panggil fungsi penahan Sleep saat server diinisialisasi
 keep_windows_awake()
 
 # === Monkey-patch requests to always use certifi bundle ===
@@ -54,9 +53,9 @@ ZOOM_CREDENTIALS = {
 
 CRED_VERSION = str(int(time.time()))
 
-# === Pencarian tanggal rekaman paling lama ===
-OLDEST_LOOKBACK_DAYS = 365      # seberapa jauh ke belakang pencarian dilakukan
-OLDEST_CACHE_TTL = 3600         # hasil disimpan 1 jam supaya login berikutnya cepat
+# === Oldest recording date lookup ===
+OLDEST_LOOKBACK_DAYS = 365
+OLDEST_CACHE_TTL = 3600
 _OLDEST_CACHE = {"value": None, "ts": 0, "ver": None}
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
@@ -260,7 +259,7 @@ def get_access_token_from_credentials(account_id, client_id, client_secret):
         return None, str(e)
 
 def date_windows(date_from, date_to, span_days=30):
-    """Pecah rentang tanggal menjadi potongan <= span_days (batas Zoom: ~1 bulan per request)."""
+    """Split date range into chunks <= span_days (Zoom API limit: ~1 month per request)."""
     start = datetime.strptime(date_from, "%Y-%m-%d").date()
     end = datetime.strptime(date_to, "%Y-%m-%d").date()
     cur = start
@@ -276,13 +275,12 @@ def list_zoom_users(headers, max_users_page=300):
         users = r.json().get("users", []) if r.status_code == 200 else []
     except Exception:
         users = []
-    # Jika endpoint list users terblokir scope, gunakan 'me' sebagai fallback
     if not users:
         users = [{"id": "me", "email": "me"}]
     return users
 
 def fetch_user_meetings(headers, uid, date_from, date_to):
-    """Ambil semua meeting rekaman satu user pada satu potongan tanggal (dengan paging)."""
+    """Fetch all recorded meetings for a user within a date chunk (with pagination)."""
     meetings = []
     params = {"from": date_from, "to": date_to, "page_size": 300}
     while True:
@@ -493,7 +491,7 @@ def api_fetch():
             "file_type": f['file_type'],
             "file_size": f['file_size'],
             "download_url": f['download_url'],
-            "owner_email": f.get('owner_email') or '-'  # Menyertakan owner_email ke frontend
+            "owner_email": f.get('owner_email') or '-'
         })
     RECORDINGS[uid] = flattened
     RECORDINGS_META[uid] = {"date_from": date_from, "date_to": date_to}
@@ -503,7 +501,7 @@ def api_fetch():
 @app.route('/api/state', methods=['GET'])
 @login_required
 def api_state():
-    """Data rekaman tersimpan, dipakai saat kembali dari halaman Account / Admin Panel."""
+    """Cached recording data, used when returning from Account / Admin Panel pages."""
     uid = session["uid"]
     files = RECORDINGS.get(uid) or []
     meta = RECORDINGS_META.get(uid)
@@ -515,7 +513,6 @@ def api_state():
 @app.route('/api/oldest_date', methods=['GET'])
 @login_required
 def api_oldest_date():
-    # Pakai hasil cache kalau masih baru dan kredensial Zoom belum berubah
     now = time.time()
     if (_OLDEST_CACHE["ver"] == CRED_VERSION and _OLDEST_CACHE["ts"]
             and now - _OLDEST_CACHE["ts"] < OLDEST_CACHE_TTL):
@@ -535,7 +532,6 @@ def api_oldest_date():
     empty_streak = 0
     win_end = today
 
-    # Telusuri mundur per 30 hari, berhenti jika sudah ketemu data lalu 3 potongan berturut-turut kosong
     while win_end >= limit:
         win_start = win_end - timedelta(days=29)
         found = None
@@ -860,7 +856,7 @@ def account_delete():
     recent_login = datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')
     return render_template('account.html', username=username, user=user, recent_login=recent_login, error="Admin accounts cannot be deleted.")
 
-# --- Export riwayat download ke Excel ---
+# --- Export download history to Excel ---
 @app.route('/account/export_excel', methods=['GET'])
 @login_required
 def account_export_excel():
@@ -895,7 +891,6 @@ def account_export_excel():
             return f"{b / 1024 ** 2:.2f} MB"
         return f"{b / 1024:.0f} KB"
 
-    # Urutkan: meeting terlama di atas
     rows.sort(key=lambda r: (str(r.get('start_time') or ''), str(r.get('meeting_id') or '')))
 
     wb = Workbook()
@@ -916,7 +911,7 @@ def account_export_excel():
             fmt_size(r.get('file_size')),
             fmt_date(r.get('start_time')),
         ])
-        ws.cell(row=i + 1, column=2).number_format = "@"   # meeting id sebagai teks
+        ws.cell(row=i + 1, column=2).number_format = "@"
 
     for col, width in zip("ABCDEF", (6, 18, 50, 12, 14, 20)):
         ws.column_dimensions[col].width = width
@@ -933,7 +928,7 @@ def account_export_excel():
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
-# --- Task Scheduler per user (disimpan di server, dimiliki oleh username) ---
+# --- Per-user Task Scheduler (persisted on server, owned by username) ---
 def api_user_required(f):
     @wraps(f)
     def inner(*args, **kwargs):
@@ -958,11 +953,11 @@ def _own_task(task_id):
     return None
 
 def _check_user_folder(data):
-    """User biasa wajib memakai path jaringan (\\\\IP\\share). Admin bebas."""
-    if "folder" in data and not session.get("is_admin"):
-        f = str(data.get("folder") or "").strip().strip('"')
-        if not f.startswith("\\\\"):
-            raise ValueError("Folder harus berupa path jaringan, contoh: \\\\192.168.1.25\\ZRec")
+    """Validate that folder path is not empty."""
+    if "folder" in data:
+        f = str(data.get("folder") or "").strip().strip('"').strip("'")
+        if not f:
+            raise ValueError("Download folder path is required.")
 
 @app.route("/api/tasks", methods=["GET"])
 @api_user_required
@@ -1019,7 +1014,14 @@ def api_tasks_run(task_id):
 def api_tasks_logs(task_id):
     if not _own_task(task_id):
         return jsonify({"ok": False, "error": "Task not found"}), 404
-    return jsonify({"ok": True, "logs": task_scheduler.get_logs(task_id)})
+    status_filter = request.args.get("status", "all").strip().lower()
+    if status_filter not in ("all", "success", "failed"):
+        status_filter = "all"
+    return jsonify({
+        "ok": True,
+        "logs": task_scheduler.get_logs(task_id, status_filter=status_filter),
+        "counts": task_scheduler.get_log_counts(task_id),
+    })
 
 def start_task_scheduler():
     task_scheduler.start_scheduler(
@@ -1029,13 +1031,12 @@ def start_task_scheduler():
         download=download_stream_to_path,
         make_folder=create_meeting_folder,
         base_url=BASE_URL,
+        record_download=record_download,
     )
 
-DEBUG = True
+DEBUG = False
 
 if __name__ == "__main__":
-    # Dengan debug=True, Flask menjalankan 2 proses (reloader). Scheduler hanya
-    # dinyalakan di proses anak supaya task tidak jalan dobel.
     if not DEBUG or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
         start_task_scheduler()
     app.run(
