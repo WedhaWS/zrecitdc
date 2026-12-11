@@ -96,7 +96,7 @@
       <tr>
         <td>
           <div class="fw-bold text-dark">${esc(t.name)}</div>
-          <div class="small text-muted" style="font-size:0.72rem;">ID #${t.id}</div>
+          ${t.report_email ? `<div class="small text-muted" style="font-size:0.71rem;"><i class="fa-regular fa-envelope me-1"></i>${esc(t.report_email)}</div>` : ""}
         </td>
         <td class="text-nowrap">
           <div class="fw-semibold text-primary"><i class="fa-regular fa-clock me-1"></i>${esc(t.run_time)}</div>
@@ -167,7 +167,7 @@
     updateLogTabUI();
 
     const t = tasks.find((x) => x.id === id);
-    $("taskLogTitle").innerText = `Console: ${t ? t.name : "#" + id}`;
+    $("taskLogTitle").innerText = `Console: ${t ? t.name : "Task"}`;
     $("taskLogWrap").style.display = "block";
 
     try {
@@ -197,6 +197,7 @@
     $("taskName").value = t ? t.name : "Daily download";
     $("taskFolderPath").value = t ? t.folder : "";
     $("taskStartTime").value = t ? t.run_time : "";
+    $("taskReportEmail").value = t ? (t.report_email || "") : "";
     $("taskEnabled").checked = t ? t.enabled : true;
     document.querySelectorAll(".task-type").forEach((cb) => {
       cb.checked = t ? t.types.includes(cb.value) : cb.value === "MP4";
@@ -215,6 +216,7 @@
       folder: $("taskFolderPath").value.trim(),
       run_time: $("taskStartTime").value,
       types: Array.from(document.querySelectorAll(".task-type:checked")).map((i) => i.value),
+      report_email: $("taskReportEmail").value.trim(),
       enabled: $("taskEnabled").checked,
     };
     if (!payload.folder) return alert("Please enter the download folder path on the server.");

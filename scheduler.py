@@ -2,22 +2,31 @@
 """
 Server-side Task Scheduler for ZRec ITDC.
 
-- Schedules are persisted in SQLite (scheduler.db), so they survive page refreshes,
-  logouts, and server restarts. Each task is owned by a specific username (owner).
-- Strict validation: if even 1 file fails (e.g. 74files/75files), the run is marked as FAILED.
-  Only when all target files are downloaded (e.g. 75files/75files) is it marked as SUCCESS.
-- Every downloaded file is automatically recorded into the owner's Account download history.
+Features:
+1. Persisted per-user tasks in SQLite (scheduler.db).
+2. Post-download verification: re-queries Zoom API & verifies file existence/size on disk,
+   auto-retrying any missing/corrupt files before finalizing.
+3. Sends an HTML email report containing a styled table (no, meeting id, name meeting, type, size, date)
+   plus an Excel (.xlsx) attachment after execution finishes.
 """
 import os
+import io
+import html
 import json
 import time
+import smtplib
 import sqlite3
 import threading
 import traceback
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.mime.application import MIMEApplication
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone, date
 
 import requests
+from openpyxl import Workbook
+from openpyxl.styles import Font, Alignment, PatternFill
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scheduler.db")
 LOCAL_TZ = timezone(timedelta(hours=8))   # WITA (UTC+8)
@@ -62,6 +71,7 @@ def init_scheduler_db():
                 run_time TEXT NOT NULL,
                 types TEXT NOT NULL,
                 folder TEXT NOT NULL,
+                report_email TEXT,
                 enabled INTEGER NOT NULL DEFAULT 1,
                 last_done_target TEXT,
                 last_run_at TEXT,
@@ -90,6 +100,8 @@ def init_scheduler_db():
         cols = [r[1] for r in c.execute("PRAGMA table_info(tasks)")]
         if "owner" not in cols:
             c.execute("ALTER TABLE tasks ADD COLUMN owner TEXT")
+        if "report_email" not in cols:
+            c.execute("ALTER TABLE tasks ADD COLUMN report_email TEXT")
 
 
 # ------------------------------------------------------------------ helpers
@@ -153,6 +165,7 @@ def _row_to_task(r):
     except ValueError:
         t["types"] = []
     t["enabled"] = bool(t.get("enabled"))
+    t["report_email"] = (t.get("report_email") or "").strip()
     return t
 
 
@@ -262,6 +275,8 @@ def _validate(data):
         out["types"] = types
     if "folder" in data:
         out["folder"] = _check_folder(data["folder"])
+    if "report_email" in data:
+        out["report_email"] = str(data["report_email"] or "").strip()[:250]
     if "enabled" in data:
         out["enabled"] = bool(data["enabled"])
     return out
@@ -275,13 +290,14 @@ def create_task(data, owner=None):
     now = _stamp()
     with _db() as c:
         cur = c.execute(
-            "INSERT INTO tasks(name, run_time, types, folder, enabled, last_done_target, created_at, updated_at, owner) "
-            "VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO tasks(name, run_time, types, folder, report_email, enabled, last_done_target, created_at, updated_at, owner) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
                 v.get("name", "Daily download"),
                 v["run_time"],
                 json.dumps(v["types"]),
                 v["folder"],
+                v.get("report_email", ""),
                 1 if v.get("enabled", True) else 0,
                 _initial_cursor(v["run_time"]),
                 now,
@@ -342,12 +358,6 @@ def delete_task(task_id):
 
 
 def get_logs(task_id, limit=300, status_filter=None):
-    """
-    status_filter:
-      - 'success' -> SUCCESS logs only
-      - 'failed'  -> FAILED / ERROR logs only
-      - None / 'all' -> all logs
-    """
     with _db() as c:
         if status_filter == "success":
             rows = c.execute(
@@ -368,7 +378,6 @@ def get_logs(task_id, limit=300, status_filter=None):
 
 
 def get_log_counts(task_id):
-    """Return dynamic counters for All, Success, and Failed logs."""
     with _db() as c:
         total = c.execute(
             "SELECT COUNT(*) FROM task_logs WHERE task_id=?", (task_id,)
@@ -485,7 +494,275 @@ def _build_filename(item):
     return base + ext
 
 
-# ------------------------------------------------------------------ run
+# ------------------------------------------------------------------ Report Formatting & Email
+def _fmt_report_date(s):
+    if not s:
+        return ""
+    try:
+        dt = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(LOCAL_TZ).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return str(s)[:16].replace("T", " ")
+
+
+def _fmt_report_size(b):
+    try:
+        b = float(b or 0)
+    except Exception:
+        return "0 KB"
+    if b >= 1024 ** 3:
+        return f"{b / 1024 ** 3:.2f} GB"
+    if b >= 1024 ** 2:
+        return f"{b / 1024 ** 2:.2f} MB"
+    return f"{b / 1024:.0f} KB"
+
+
+def _build_excel_bytes(rows):
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws.append(["no", "meeting id", "name meeting", "type", "size", "date"])
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="2563EB")
+        c.alignment = Alignment(horizontal="center", vertical="center")
+
+    for i, r in enumerate(rows, start=1):
+        ws.append([
+            i,
+            str(r.get("meeting_id") or ""),
+            r.get("topic") or "NoTopic",
+            r.get("file_type") or "",
+            _fmt_report_size(r.get("file_size")),
+            _fmt_report_date(r.get("start_time")),
+        ])
+        ws.cell(row=i + 1, column=2).number_format = "@"
+
+    for col, width in zip("ABCDEF", (6, 18, 50, 12, 14, 20)):
+        ws.column_dimensions[col].width = width
+    ws.freeze_panes = "A2"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _build_email_html(task, target_date, rows, verified_ok, total_expected, missing_count):
+    status_bg = "#dcfce7" if missing_count == 0 else "#fee2e2"
+    status_fg = "#166534" if missing_count == 0 else "#991b1b"
+    status_label = (
+        f"VERIFIED COMPLETE ({verified_ok}/{total_expected} files)"
+        if missing_count == 0
+        else f"INCOMPLETE ({verified_ok}/{total_expected} files, {missing_count} missing)"
+    )
+
+    tr_html = []
+    for i, r in enumerate(rows, start=1):
+        bg = "#ffffff" if i % 2 == 1 else "#f8fafc"
+        st_badge = (
+            '<span style="color:#16a34a;font-weight:700;">OK</span>'
+            if r.get("_verified")
+            else '<span style="color:#dc2626;font-weight:700;">MISSING</span>'
+        )
+        tr_html.append(
+            f'<tr style="background:{bg};">'
+            f'<td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">{i}</td>'
+            f'<td style="padding:7px 10px;border:1px solid #cbd5e1;font-family:monospace;">{html.escape(str(r.get("meeting_id") or ""))}</td>'
+            f'<td style="padding:7px 10px;border:1px solid #cbd5e1;">{html.escape(str(r.get("topic") or "NoTopic"))}</td>'
+            f'<td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:center;">{html.escape(str(r.get("file_type") or ""))}</td>'
+            f'<td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">{html.escape(_fmt_report_size(r.get("file_size")))}</td>'
+            f'<td style="padding:7px 10px;border:1px solid #cbd5e1;white-space:nowrap;">{html.escape(_fmt_report_date(r.get("start_time")))}</td>'
+            f'<td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:center;">{st_badge}</td>'
+            f"</tr>"
+        )
+
+    if not tr_html:
+        tr_html.append(
+            '<tr><td colspan="7" style="padding:14px;border:1px solid #cbd5e1;text-align:center;color:#64748b;">'
+            "Tidak ada file rekaman pada tanggal ini.</td></tr>"
+        )
+
+    return f"""
+    <html>
+      <body style="font-family:'Segoe UI',Arial,sans-serif;color:#1e293b;font-size:13px;">
+        <h3 style="margin:0 0 6px;color:#1e3a8a;">ZRec ITDC - Daily Zoom Download Report</h3>
+        <p style="margin:0 0 12px;color:#475569;">
+          <b>Task:</b> {html.escape(task['name'])} &nbsp;|&nbsp;
+          <b>Target Date:</b> {html.escape(target_date)} &nbsp;|&nbsp;
+          <b>Destination:</b> <code>{html.escape(task['folder'])}</code>
+        </p>
+        <div style="display:inline-block;padding:6px 14px;border-radius:6px;background:{status_bg};color:{status_fg};font-weight:700;margin-bottom:14px;">
+          {html.escape(status_label)}
+        </div>
+        <table style="border-collapse:collapse;width:100%;font-size:12.5px;">
+          <thead>
+            <tr style="background:#2563eb;color:#ffffff;">
+              <th style="padding:8px 10px;border:1px solid #1d4ed8;text-align:right;">no</th>
+              <th style="padding:8px 10px;border:1px solid #1d4ed8;text-align:left;">meeting id</th>
+              <th style="padding:8px 10px;border:1px solid #1d4ed8;text-align:left;">name meeting</th>
+              <th style="padding:8px 10px;border:1px solid #1d4ed8;text-align:center;">type</th>
+              <th style="padding:8px 10px;border:1px solid #1d4ed8;text-align:right;">size</th>
+              <th style="padding:8px 10px;border:1px solid #1d4ed8;text-align:left;">date</th>
+              <th style="padding:8px 10px;border:1px solid #1d4ed8;text-align:center;">status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {''.join(tr_html)}
+          </tbody>
+        </table>
+        <p style="margin-top:12px;font-size:11.5px;color:#64748b;">
+          File Excel (.xlsx) terlampir otomatis dari ZRec ITDC Task Scheduler pada {_stamp()} WITA.
+        </p>
+      </body>
+    </html>
+    """
+
+
+def _send_report_email(task, target_date, rows, verified_ok, total_expected, missing_count):
+    smtp_cfg = _deps.get("smtp") or {}
+    if not smtp_cfg.get("enabled"):
+        _log(task["id"], "INFO", "Email report skipped (SMTP disabled in config)")
+        return
+
+    raw_to = task.get("report_email") or smtp_cfg.get("default_to") or ""
+    recipients = [addr.strip() for addr in raw_to.split(",") if addr.strip()]
+    if not recipients:
+        _log(task["id"], "WARN", "Email report skipped (no recipient email configured)")
+        return
+
+    status_tag = "SUCCESS" if missing_count == 0 else "INCOMPLETE"
+    subject = f"[ZRec ITDC] {status_tag} - Zoom Recording Report ({target_date}) [{verified_ok}/{total_expected} files]"
+
+    msg = MIMEMultipart("mixed")
+    msg["Subject"] = subject
+    msg["From"] = smtp_cfg.get("from_addr") or smtp_cfg.get("username")
+    msg["To"] = ", ".join(recipients)
+
+    html_body = _build_email_html(task, target_date, rows, verified_ok, total_expected, missing_count)
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+    xlsx_bytes = _build_excel_bytes(rows)
+    att = MIMEApplication(
+        xlsx_bytes,
+        _subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    att.add_header("Content-Disposition", "attachment", filename=f"zoom_report_{target_date}.xlsx")
+    msg.attach(att)
+
+    try:
+        host = smtp_cfg.get("host", "smtp.gmail.com")
+        port = int(smtp_cfg.get("port", 587))
+        with smtplib.SMTP(host, port, timeout=30) as server:
+            server.ehlo()
+            if port == 587:
+                server.starttls()
+                server.ehlo()
+            if smtp_cfg.get("username") and smtp_cfg.get("password"):
+                server.login(smtp_cfg["username"], smtp_cfg["password"])
+            server.sendmail(msg["From"], recipients, msg.as_string())
+        _log(task["id"], "INFO", f"Report email sent to {', '.join(recipients)} ({len(rows)} row(s))")
+    except Exception as e:
+        _log(task["id"], "ERROR", f"Failed to send report email: {e}")
+
+
+# ------------------------------------------------------------------ Download & Post-Check
+def _download_single_item(task, f, token, range_dir):
+    tid = task["id"]
+    folder = _deps["make_folder"](range_dir, f["meeting_id"], f.get("topic"), f.get("start_time") or "")
+    dest = os.path.join(folder, _build_filename(f))
+    base, ext = os.path.splitext(dest)
+    idx = 1
+    while os.path.exists(dest):
+        dest = f"{base}_{idx}{ext}"
+        idx += 1
+
+    size = int(f.get("file_size") or 0)
+    ok, msg = _deps["download"](f["download_url"], token, dest, expected_size=size)
+    if not ok and "401" in str(msg):
+        token = _token()
+        ok, msg = _deps["download"](f["download_url"], token, dest, expected_size=size)
+
+    if ok:
+        with _db() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO task_downloads(task_id, dkey, path, downloaded_at) VALUES (?,?,?,?)",
+                (tid, _dkey(f), dest, _stamp()),
+            )
+        _record_to_account_history(task, f)
+        return True, dest, token
+
+    try:
+        if os.path.exists(dest) and size and os.path.getsize(dest) < size:
+            os.remove(dest)
+    except OSError:
+        pass
+    return False, msg, token
+
+
+def _verify_and_heal_target(task, target_date, token, force):
+    """
+    Re-queries Zoom API for target_date after downloading, checks every file
+    on disk (existence + byte size), and automatically re-downloads any missing/corrupt file.
+    """
+    tid = task["id"]
+    d = date.fromisoformat(target_date)
+    _log(tid, "INFO", f"[{target_date}] Running post-download verification check...")
+
+    fresh_files = _fetch_strict(token, (d - timedelta(days=1)).isoformat(), (d + timedelta(days=1)).isoformat())
+    wanted = [
+        f for f in fresh_files
+        if f.get("download_url")
+        and f.get("file_type") in task["types"]
+        and _local_date(f.get("start_time")) == target_date
+    ]
+    wanted.sort(key=lambda r: (str(r.get("start_time") or ""), str(r.get("meeting_id") or "")))
+
+    with _db() as c:
+        db_map = {
+            r["dkey"]: r["path"]
+            for r in c.execute("SELECT dkey, path FROM task_downloads WHERE task_id=?", (tid,))
+        }
+
+    range_dir = os.path.join(task["folder"], target_date)
+    missing_items = []
+
+    for f in wanted:
+        dk = _dkey(f)
+        saved_path = db_map.get(dk)
+        expected_size = int(f.get("file_size") or 0)
+        is_valid = (
+            saved_path
+            and os.path.isfile(saved_path)
+            and (expected_size == 0 or os.path.getsize(saved_path) >= expected_size)
+        )
+        if is_valid:
+            f["_verified"] = True
+        else:
+            f["_verified"] = False
+            missing_items.append(f)
+
+    if missing_items:
+        _log(
+            tid,
+            "WARN",
+            f"[{target_date}] Verification found {len(missing_items)} missing/incomplete file(s). Retrying...",
+        )
+        for idx, f in enumerate(missing_items, 1):
+            _check_alive(tid, force)
+            ok, info, token = _download_single_item(task, f, token, range_dir)
+            if ok:
+                f["_verified"] = True
+                _log(tid, "INFO", f"[{target_date}] Verification heal [{idx}/{len(missing_items)}] Saved: {info}")
+            else:
+                _log(tid, "ERROR", f"[{target_date}] Verification heal [{idx}/{len(missing_items)}] Failed: {info}")
+
+    verified_ok = sum(1 for f in wanted if f.get("_verified"))
+    missing_count = len(wanted) - verified_ok
+    return wanted, verified_ok, missing_count
+
+
 def _check_alive(task_id, force):
     t = get_task(task_id)
     if not t or (not force and not t["enabled"]):
@@ -493,7 +770,6 @@ def _check_alive(task_id, force):
 
 
 def _record_to_account_history(task, item):
-    """Record each downloaded file into the task owner's Account download history."""
     rec_fn = _deps.get("record_download")
     owner = task.get("owner")
     if not rec_fn or not owner:
@@ -538,58 +814,34 @@ def _run_target(task, target_date, force):
         f"({already_done_count} already downloaded, {len(pending)} new in queue)"
     )
 
-    if not pending:
-        return already_done_count, total_expected, 0
-
     range_dir = os.path.join(task["folder"], target_date)
     saved_now = 0
-    failed = []
 
     for i, f in enumerate(pending, 1):
         _check_alive(tid, force)
         if time.time() - token_at > TOKEN_MAX_AGE:
             token, token_at = _token(), time.time()
 
-        folder = _deps["make_folder"](range_dir, f["meeting_id"], f.get("topic"), f.get("start_time") or "")
-        dest = os.path.join(folder, _build_filename(f))
-        base, ext = os.path.splitext(dest)
-        idx = 1
-        while os.path.exists(dest):
-            dest = f"{base}_{idx}{ext}"
-            idx += 1
-
-        size = int(f.get("file_size") or 0)
-        ok, msg = _deps["download"](f["download_url"], token, dest, expected_size=size)
-        if not ok and "401" in str(msg):
-            token, token_at = _token(), time.time()
-            ok, msg = _deps["download"](f["download_url"], token, dest, expected_size=size)
-
+        ok, info, token = _download_single_item(task, f, token, range_dir)
         if ok:
-            with _db() as c:
-                c.execute(
-                    "INSERT OR REPLACE INTO task_downloads(task_id, dkey, path, downloaded_at) VALUES (?,?,?,?)",
-                    (tid, _dkey(f), dest, _stamp()),
-                )
-            _record_to_account_history(task, f)
             saved_now += 1
-            _log(tid, "INFO", f"[{i}/{len(pending)}] Saved: {dest}")
+            _log(tid, "INFO", f"[{i}/{len(pending)}] Saved: {info}")
         else:
-            try:
-                if os.path.exists(dest) and size and os.path.getsize(dest) < size:
-                    os.remove(dest)
-            except OSError:
-                pass
-            err_detail = f"{f.get('topic') or f.get('meeting_id')} ({f.get('file_type')}): {msg}"
-            failed.append(err_detail)
+            err_detail = f"{f.get('topic') or f.get('meeting_id')} ({f.get('file_type')}): {info}"
             _log(tid, "ERROR", f"[{i}/{len(pending)}] Failed: {err_detail}")
 
-    total_ok = already_done_count + saved_now
-    if failed:
+    # Step 2: Re-check all files on Zoom vs Disk and auto-heal missing files
+    verified_rows, verified_ok, missing_count = _verify_and_heal_target(task, target_date, token, force)
+
+    # Step 3: Send Email Report (HTML table + Excel attachment)
+    _send_report_email(task, target_date, verified_rows, verified_ok, len(verified_rows), missing_count)
+
+    if missing_count > 0:
         raise RuntimeError(
-            f"RESULT: {total_ok}files/{total_expected}files ({len(failed)} file(s) failed to download)"
+            f"RESULT: {verified_ok}files/{len(verified_rows)}files ({missing_count} file(s) missing after verification)"
         )
 
-    return total_ok, total_expected, saved_now
+    return verified_ok, len(verified_rows), saved_now
 
 
 def _pending_targets(task):
@@ -602,11 +854,6 @@ def _pending_targets(task):
 
 
 def run_task(task_id, force=False):
-    """
-    Execution validation:
-    - If >= 1 file fails (e.g. 74files/75files) or API error occurs -> log level 'FAILED'
-    - If all files download completely (e.g. 75files/75files) -> log level 'SUCCESS'
-    """
     with _running_lock:
         if task_id in _running:
             return False
@@ -642,7 +889,7 @@ def run_task(task_id, force=False):
                 ok_summary = f"[{tgt}] SUCCESS - 0files/0files (no recordings found for this date)"
             else:
                 ok_summary = (
-                    f"[{tgt}] SUCCESS - {total_ok}files/{total_expected}files downloaded completely "
+                    f"[{tgt}] SUCCESS - {total_ok}files/{total_expected}files verified & downloaded "
                     f"(+{saved_now} new)"
                 )
             _log(task_id, "SUCCESS", ok_summary)
@@ -693,7 +940,7 @@ def _loop():
         _stop.wait(CHECK_INTERVAL)
 
 
-def start_scheduler(*, creds, get_token, sanitize, download, make_folder, base_url, record_download=None):
+def start_scheduler(*, creds, get_token, sanitize, download, make_folder, base_url, record_download=None, smtp=None):
     """Call once when the application starts (idempotent)."""
     global _started
     with _start_lock:
@@ -707,6 +954,7 @@ def start_scheduler(*, creds, get_token, sanitize, download, make_folder, base_u
             make_folder=make_folder,
             base_url=base_url,
             record_download=record_download,
+            smtp=smtp or {},
         )
         init_scheduler_db()
         threading.Thread(target=_loop, daemon=True, name="zrec-scheduler").start()

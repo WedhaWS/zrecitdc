@@ -1,5 +1,7 @@
 # app.py
 import os, re, json, uuid, time, threading, shutil, requests, certifi, tempfile, ctypes, io
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from werkzeug.security import check_password_hash
 from db import (init_db, create_user, get_user, list_users, verify_user, 
                change_password, delete_user, record_download, get_user_downloads,
@@ -49,6 +51,16 @@ ZOOM_CREDENTIALS = {
     'account_id': 'mZznBuz6Qi2l9-v4PotEOg',
     'client_id': 'T3WVHh1bSWabnUlzevmvEA',
     'client_secret': 'f8XReTlyJNLrdeyDuuARagdIfAiTljJA'
+}
+
+SMTP_CONFIG = {
+    "enabled": True,
+    "host": os.environ.get("SMTP_HOST", "smtp.gmail.com"),
+    "port": int(os.environ.get("SMTP_PORT", "587")),
+    "username": os.environ.get("SMTP_USER", "email_pengirim@gmail.com"),
+    "password": os.environ.get("SMTP_PASS", "xxxx_xxxx_xxxx_xxxx"),
+    "from_addr": os.environ.get("SMTP_FROM", "ZRec ITDC <email_pengirim@gmail.com>"),
+    "default_to": os.environ.get("SMTP_DEFAULT_TO", "email_penerima@gmail.com"),
 }
 
 CRED_VERSION = str(int(time.time()))
@@ -333,41 +345,77 @@ def fetch_recordings_for_account(access_token, date_from, date_to, max_users_pag
 
     return all_files
 
-def download_stream_to_path(download_url, access_token, dest_path, expected_size=0, cancel_event=None, progress_callback=None, max_retries=3):
-    headers = {"Authorization": f"Bearer {access_token}"}
+def download_stream_to_path(download_url, access_token, dest_path, expected_size=0, cancel_event=None, progress_callback=None, max_retries=5):
+    """
+    Resilient file downloader using requests.Session + urllib3 Retry (backoff_factor=2)
+    and timeout=(15, 120) [2 minutes read timeout] to prevent Read timed out & SSL EOF drops.
+    """
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Connection": "keep-alive",
+    }
+
+    session = requests.Session()
+    retry_strategy = Retry(
+        total=max_retries,
+        connect=max_retries,
+        read=max_retries,
+        backoff_factor=2,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["GET"],
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry_strategy)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+
     attempt = 0
-    while attempt < max_retries:
-        try:
-            with requests.get(download_url, headers=headers, stream=True, timeout=60) as r:
-                if r.status_code != 200:
-                    raise Exception(f"HTTP {r.status_code}")
-                downloaded = 0
-                tmp_path = dest_path + ".part"
-                with open(tmp_path, "wb") as f:
-                    for chunk in r.iter_content(chunk_size=8192):
-                        if cancel_event and cancel_event.is_set():
-                            try:
+    last_err = "failed after retries"
+
+    try:
+        while attempt < max_retries:
+            tmp_path = dest_path + ".part"
+            try:
+                # connect_timeout=15s, read_timeout=120s (2 minutes)
+                with session.get(download_url, headers=headers, stream=True, timeout=(15, 120)) as r:
+                    if r.status_code != 200:
+                        raise Exception(f"HTTP {r.status_code}")
+
+                    downloaded = 0
+                    with open(tmp_path, "wb") as f:
+                        for chunk in r.iter_content(chunk_size=65536):
+                            if cancel_event and cancel_event.is_set():
                                 f.close()
                                 if os.path.exists(tmp_path):
                                     os.remove(tmp_path)
-                            except:
-                                pass
-                            return False, "canceled"
-                        if chunk:
-                            f.write(chunk)
-                            downloaded += len(chunk)
-                            if progress_callback:
-                                progress_callback(downloaded, expected_size)
-                os.replace(tmp_path, dest_path)
-                if expected_size and os.path.getsize(dest_path) < expected_size:
-                    raise Exception("Incomplete file")
-                return True, "ok"
-        except Exception as e:
-            attempt += 1
-            time.sleep(1)
-            if attempt >= max_retries:
-                return False, str(e)
-    return False, "failed after retries"
+                                return False, "canceled"
+                            if chunk:
+                                f.write(chunk)
+                                downloaded += len(chunk)
+                                if progress_callback:
+                                    progress_callback(downloaded, expected_size)
+
+                    os.replace(tmp_path, dest_path)
+                    if expected_size and os.path.getsize(dest_path) < expected_size:
+                        raise Exception(f"Incomplete file ({os.path.getsize(dest_path)}/{expected_size} bytes)")
+                    return True, "ok"
+
+            except Exception as e:
+                last_err = str(e)
+                attempt += 1
+                try:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                except OSError:
+                    pass
+
+                if attempt >= max_retries:
+                    break
+                time.sleep(min(2 ** attempt, 20))
+    finally:
+        session.close()
+
+    return False, last_err
 
 # --- Flask routes ---
 @app.route("/")
@@ -588,7 +636,7 @@ def api_file():
 
     headers = {'Authorization': f'Bearer {access_token}'}
     try:
-        resp = requests.get(item['download_url'], headers=headers, stream=True, timeout=60)
+        resp = requests.get(item['download_url'], headers=headers, stream=True, timeout=(15, 120))
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 502
 
@@ -598,7 +646,7 @@ def api_file():
             if token:
                 session['access_token'] = token
                 headers = {'Authorization': f'Bearer {token}'}
-                resp = requests.get(item['download_url'], headers=headers, stream=True, timeout=60)
+                resp = requests.get(item['download_url'], headers=headers, stream=True, timeout=(15, 120))
         except Exception:
             pass
 
@@ -645,7 +693,7 @@ def api_file():
     def generate():
         downloaded = 0
         try:
-            for chunk in resp.iter_content(chunk_size=8192):
+            for chunk in resp.iter_content(chunk_size=65536):
                 if chunk:
                     downloaded += len(chunk)
                     yield chunk
@@ -1008,7 +1056,7 @@ def api_tasks_run(task_id):
         return jsonify({"ok": True})
     except Exception as e:
         return _task_error(e)
-
+ 
 @app.route("/api/tasks/<int:task_id>/logs", methods=["GET"])
 @api_user_required
 def api_tasks_logs(task_id):
@@ -1032,6 +1080,7 @@ def start_task_scheduler():
         make_folder=create_meeting_folder,
         base_url=BASE_URL,
         record_download=record_download,
+        smtp=SMTP_CONFIG,
     )
 
 DEBUG = False

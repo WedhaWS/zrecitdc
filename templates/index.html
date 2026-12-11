@@ -843,7 +843,7 @@
       <div class="ts-header-icon"><i class="fa-solid fa-clock-rotate-left"></i></div>
       <div>
         <h5>Task Scheduler</h5>
-        <p>Automated daily server jobs for previous-day (H-1) Zoom cloud recordings.</p>
+        <p>Automated daily server jobs with post-download verification & email reports.</p>
         <div class="ts-header-stats" id="tsHeaderStats">
           <span class="ts-stat-pill"><span class="dot" style="background:#38bdf8;"></span> <span id="statTotalTasks">0</span> Total</span>
           <span class="ts-stat-pill"><span class="dot" style="background:#4ade80;"></span> <span id="statActiveTasks">0</span> Active</span>
@@ -926,7 +926,7 @@
       <div class="ts-header-icon"><i class="fa-solid fa-calendar-plus"></i></div>
       <div>
         <h5 id="taskFormTitle">New Task</h5>
-        <p>Configure automated daily recording downloads.</p>
+        <p>Configure automated daily recording downloads & email reports.</p>
       </div>
     </div>
 
@@ -934,9 +934,8 @@
       <div class="ts-info">
         <i class="fa-solid fa-circle-info"></i>
         <div>
-          Runs <b>every day</b> at the scheduled time and downloads all meetings from the
-          <b>previous day (H-1)</b>. Example: set to 02:00, then on the 25th at 02:00
-          all meetings from the 24th are downloaded.
+          Runs <b>every day</b> at the scheduled time, downloads all meetings from the
+          <b>previous day (H-1)</b>, re-verifies every file on disk, and emails a report table + Excel file.
         </div>
       </div>
 
@@ -953,7 +952,7 @@
         <div class="ts-step-content">
           <div class="ts-label">Download folder (on the server)</div>
           <div class="ts-hint">Absolute path, e.g. D:\Rekaman\cobazrec or /mnt/synod/record-zoom. Must be writable by the server app.</div>
-          <input id="taskFolderPath" class="form-control form-control-sm" type="text" placeholder="D:\Rekaman\cobazrec" />
+          <input id="taskFolderPath" class="form-control form-control-sm" type="text" placeholder="/mnt/synod/record-zoom" />
         </div>
       </div>
 
@@ -1000,6 +999,15 @@
         </div>
       </div>
 
+      <div class="ts-step">
+        <div class="ts-step-num">5</div>
+        <div class="ts-step-content">
+          <div class="ts-label">Report email recipient(s)</div>
+          <div class="ts-hint">Optional. Separate multiple emails with commas (e.g. admin@itdc.co.id, it@itdc.co.id).</div>
+          <input id="taskReportEmail" class="form-control form-control-sm" type="text" placeholder="admin@itdc.co.id" />
+        </div>
+      </div>
+
       <div class="form-check form-switch mb-3">
         <input class="form-check-input" type="checkbox" role="switch" id="taskEnabled" checked>
         <label class="form-check-label small" for="taskEnabled">Enabled</label>
@@ -1008,8 +1016,7 @@
       <div class="ts-warn">
         <i class="fa-solid fa-triangle-exclamation"></i>
         <div>
-          Files already downloaded are skipped. Failed runs are retried automatically.
-          Recordings are never deleted from Zoom.
+          Files already downloaded are skipped. After download finishes, all files are verified against Zoom and missing files are retried automatically.
         </div>
       </div>
     </div>
