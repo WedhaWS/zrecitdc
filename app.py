@@ -55,14 +55,13 @@ ZOOM_CREDENTIALS = {
 
 SMTP_CONFIG = {
     "enabled": True,
-    "host": os.environ.get("SMTP_HOST", "smtp.gmail.com"),
+    "host": os.environ.get("SMTP_HOST", "smtp.office365.com"),
     "port": int(os.environ.get("SMTP_PORT", "587")),
-    "username": os.environ.get("SMTP_USER", "email_pengirim@gmail.com"),
-    "password": os.environ.get("SMTP_PASS", "xxxx_xxxx_xxxx_xxxx"),
-    "from_addr": os.environ.get("SMTP_FROM", "ZRec ITDC <email_pengirim@gmail.com>"),
-    "default_to": os.environ.get("SMTP_DEFAULT_TO", "email_penerima@gmail.com"),
+    "username": os.environ.get("SMTP_USER", ""), #gmail senderne
+    "password": os.environ.get("SMTP_PASS", ""),  #gmail app password
+    "from_addr": os.environ.get("SMTP_FROM", "ZRec ITDC <>"), #gmail sender dalem <>
+    "default_to": os.environ.get("SMTP_DEFAULT_TO", ""), #gmail ane nerime
 }
-
 CRED_VERSION = str(int(time.time()))
 
 # === Oldest recording date lookup ===
@@ -1056,7 +1055,7 @@ def api_tasks_run(task_id):
         return jsonify({"ok": True})
     except Exception as e:
         return _task_error(e)
- 
+
 @app.route("/api/tasks/<int:task_id>/logs", methods=["GET"])
 @api_user_required
 def api_tasks_logs(task_id):

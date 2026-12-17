@@ -6,8 +6,9 @@ Features:
 1. Persisted per-user tasks in SQLite (scheduler.db).
 2. Post-download verification: re-queries Zoom API & verifies file existence/size on disk,
    auto-retrying any missing/corrupt files before finalizing.
-3. Sends an HTML email report containing a styled table (no, meeting id, name meeting, type, size, date)
-   plus an Excel (.xlsx) attachment after execution finishes.
+3. Sends an HTML email report containing a styled table (no, meeting id, name meeting, type, size, date, status)
+   with file & meeting completion counts, plus an Excel (.xlsx) attachment after execution finishes
+   (supports SSL port 465, STARTTLS port 587, and plain SMTP relay).
 """
 import os
 import io
@@ -129,7 +130,7 @@ def _log(task_id, level, msg):
                 "INSERT INTO task_logs(task_id, ts, level, message) VALUES (?,?,?,?)",
                 (task_id, _stamp(), level, str(msg)[:1000]),
             )
-            c.execute("DELETE FROM task_logs WHERE id <= (SELECT MAX(id) FROM task_logs) - 5000")
+            c.execute("DELETE INTO task_logs WHERE id <= (SELECT MAX(id) FROM task_logs) - 5000")
     except Exception:
         pass
     print(f"[scheduler] task {task_id} {level}: {msg}")
@@ -519,6 +520,26 @@ def _fmt_report_size(b):
     return f"{b / 1024:.0f} KB"
 
 
+def _count_meetings(rows):
+    """
+    Returns (ok_meetings, total_meetings) based on unique meeting_id.
+    A meeting is counted as OK only if ALL of its files are verified.
+    """
+    meeting_status = {}
+    for r in rows:
+        mid = str(r.get("meeting_id") or "").strip()
+        if not mid:
+            continue
+        is_ok = bool(r.get("_verified", True))
+        if mid not in meeting_status:
+            meeting_status[mid] = is_ok
+        else:
+            meeting_status[mid] = meeting_status[mid] and is_ok
+    total_meetings = len(meeting_status)
+    ok_meetings = sum(1 for ok in meeting_status.values() if ok)
+    return ok_meetings, total_meetings
+
+
 def _build_excel_bytes(rows):
     wb = Workbook()
     ws = wb.active
@@ -549,13 +570,13 @@ def _build_excel_bytes(rows):
     return buf.getvalue()
 
 
-def _build_email_html(task, target_date, rows, verified_ok, total_expected, missing_count):
+def _build_email_html(task, target_date, rows, verified_ok, total_expected, missing_count, ok_meetings, total_meetings):
     status_bg = "#dcfce7" if missing_count == 0 else "#fee2e2"
     status_fg = "#166534" if missing_count == 0 else "#991b1b"
     status_label = (
-        f"VERIFIED COMPLETE ({verified_ok}/{total_expected} files)"
+        f"VERIFIED COMPLETE ({verified_ok}/{total_expected} files | {ok_meetings}/{total_meetings} meetings)"
         if missing_count == 0
-        else f"INCOMPLETE ({verified_ok}/{total_expected} files, {missing_count} missing)"
+        else f"INCOMPLETE ({verified_ok}/{total_expected} files | {ok_meetings}/{total_meetings} meetings, {missing_count} missing)"
     )
 
     tr_html = []
@@ -632,15 +653,21 @@ def _send_report_email(task, target_date, rows, verified_ok, total_expected, mis
         _log(task["id"], "WARN", "Email report skipped (no recipient email configured)")
         return
 
+    ok_meetings, total_meetings = _count_meetings(rows)
     status_tag = "SUCCESS" if missing_count == 0 else "INCOMPLETE"
-    subject = f"[ZRec ITDC] {status_tag} - Zoom Recording Report ({target_date}) [{verified_ok}/{total_expected} files]"
+    subject = (
+        f"[ZRec ITDC] {status_tag} - Zoom Recording Report ({target_date}) "
+        f"[{verified_ok}/{total_expected} files | {ok_meetings}/{total_meetings} meetings]"
+    )
 
     msg = MIMEMultipart("mixed")
     msg["Subject"] = subject
     msg["From"] = smtp_cfg.get("from_addr") or smtp_cfg.get("username")
     msg["To"] = ", ".join(recipients)
 
-    html_body = _build_email_html(task, target_date, rows, verified_ok, total_expected, missing_count)
+    html_body = _build_email_html(
+        task, target_date, rows, verified_ok, total_expected, missing_count, ok_meetings, total_meetings
+    )
     msg.attach(MIMEText(html_body, "html", "utf-8"))
 
     xlsx_bytes = _build_excel_bytes(rows)
@@ -651,20 +678,36 @@ def _send_report_email(task, target_date, rows, verified_ok, total_expected, mis
     att.add_header("Content-Disposition", "attachment", filename=f"zoom_report_{target_date}.xlsx")
     msg.attach(att)
 
-    try:
-        host = smtp_cfg.get("host", "smtp.gmail.com")
-        port = int(smtp_cfg.get("port", 587))
-        with smtplib.SMTP(host, port, timeout=30) as server:
-            server.ehlo()
-            if port == 587:
-                server.starttls()
+    host = smtp_cfg.get("host", "smtp.gmail.com")
+    port = int(smtp_cfg.get("port", 465))
+    user = (smtp_cfg.get("username") or "").strip()
+    pwd = (smtp_cfg.get("password") or "").replace(" ", "").strip()
+
+    last_err = None
+    for attempt in range(1, 4):
+        try:
+            if port == 465:
+                server = smtplib.SMTP_SSL(host, port, timeout=30)
+            else:
+                server = smtplib.SMTP(host, port, timeout=30)
                 server.ehlo()
-            if smtp_cfg.get("username") and smtp_cfg.get("password"):
-                server.login(smtp_cfg["username"], smtp_cfg["password"])
-            server.sendmail(msg["From"], recipients, msg.as_string())
-        _log(task["id"], "INFO", f"Report email sent to {', '.join(recipients)} ({len(rows)} row(s))")
-    except Exception as e:
-        _log(task["id"], "ERROR", f"Failed to send report email: {e}")
+                if port == 587:
+                    server.starttls()
+                    server.ehlo()
+
+            with server:
+                if user and pwd:
+                    server.login(user, pwd)
+                server.sendmail(msg["From"], recipients, msg.as_string())
+
+            _log(task["id"], "INFO", f"Report email sent to {', '.join(recipients)} ({len(rows)} row(s))")
+            return
+        except Exception as e:
+            last_err = e
+            if attempt < 3:
+                time.sleep(3 * attempt)
+
+    _log(task["id"], "ERROR", f"Failed to send report email: {last_err}")
 
 
 # ------------------------------------------------------------------ Download & Post-Check
